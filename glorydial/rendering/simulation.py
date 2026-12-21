@@ -61,6 +61,8 @@ class SimState:
     temperature: int = 21
     use_celsius: bool = True
     use_12_hour: bool = False
+    is_live: bool = False
+    anim_elapsed_ms: int = 0
 
     def clone(self) -> "SimState":
         return SimState(**self.__dict__)
@@ -146,6 +148,7 @@ _RESOLVERS = {
     "CaloriesImages": lambda b, s: 0,
     "CaloriesImages2": lambda b, s: 0,
     "KilometresImages": lambda b, s: 0,
+    "Background": lambda b, s: _background_frame(b, s),
 }
 
 
@@ -183,6 +186,12 @@ def _battery_frame(block: Block, sim: SimState) -> int:
         return 0
     idx = int(sim.battery_percent / 100.0 * (block.images_count - 1))
     return idx
+
+
+def _background_frame(block: Block, sim: SimState) -> int:
+    if not sim.is_live or block.images_count <= 1 or block.animation_speed <= 0:
+        return 0
+    return (sim.anim_elapsed_ms // block.animation_speed) % block.images_count
 
 
 def resolve_frame_index(block: Block, sim: SimState) -> int:

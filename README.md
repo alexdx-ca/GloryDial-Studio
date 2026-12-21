@@ -37,7 +37,7 @@ GloryDial Studio is designed to provide a more capable and user-friendly alterna
 * **Drag-and-drop import:** Drop `.bin` files onto the main window to open them, or drop images (`.png`, `.bmp`, `.jpg`, `.jpeg`, `.gif`) onto the **Frames** panel to import frames.
 * **Layers panel:** Press `Delete` to remove the selected block immediately (no right-click or confirmation dialog required). Right-click → **Delete block** also deletes immediately.
 * **Frames panel:** Press `Delete` to remove the selected frame. Buttons are automatically enabled/disabled based on whether a block or frame is selected, and all five buttons include tooltips.
-* **Simulation panel:** The **Battery** slider displays a live percentage readout next to the slider.
+* **Simulation panel:** The **Battery** slider displays a live percentage readout next to the slider. When **Use system time (live)** is checked and the `Background` layer has multiple frames with **Animation Speed** `> 0`, the background animates using the configured speed (in milliseconds per frame).
 * **Toolbar shortcuts & tooltips:** Toolbar actions (**New**, **Open**, **Save**, **Add Block**, **Devices**) include tooltips and keyboard shortcuts.
 * **Dock toggles & layout persistence:** Toggle any dock panel (**Layers**, **Properties**, **Simulation**, **Frames**) from the **View** menu. Window geometry, dock/toolbar state, and last open directory are saved across sessions.
 * **Stable dock panels:** All dock panels (**Layers**, **Properties**, **Simulation**, and **Frames**) are wrapped in scrollable containers (`QScrollArea`) so switching between blocks does not resize the main preview canvas.

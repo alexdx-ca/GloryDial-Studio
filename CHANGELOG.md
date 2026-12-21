@@ -15,6 +15,7 @@ All notable changes to GloryDial Studio will be documented in this file.
 - **Tooltips & keyboard shortcuts** on toolbar actions (**New**, **Open**, **Save**, **Add Block**, **Devices**) and **Frames** panel buttons, plus a `Delete` shortcut in the **Frames** list.
 - UI/UX test suite in [test_ui_ux.py](tests/test_ui_ux.py) covering undo/redo, dirty flag tracking, Layers-to-Canvas selection sync, and canvas zoom/fit state.
 - Layers panel: press `Delete` to remove the selected block immediately without using the context menu.
+- **Animated background preview:** When **Use system time (live)** is enabled in the **Simulation** panel and the `Background` block has multiple frames with `animation_speed > 0`, the canvas animates the background frames according to the selected speed (ms per frame).
 
 ### Changed
 - **Layers ↔ Canvas selection sync** via `WatchCanvasView.select_block(type_id)` with a signal suppression guard.

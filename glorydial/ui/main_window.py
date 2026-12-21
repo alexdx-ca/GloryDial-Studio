@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from pathlib import Path
+import time
 from typing import Optional
 
 from PIL import Image, ImageSequence
-from PyQt6.QtCore import QSettings, Qt
+from PyQt6.QtCore import QSettings, QTimer, Qt
 from PyQt6.QtGui import QAction, QKeySequence, QUndoStack
 from PyQt6.QtWidgets import (
     QDockWidget,
@@ -59,6 +60,9 @@ class MainWindow(QMainWindow):
         self._selected_type_id: Optional[int] = None
         self.undo_stack = QUndoStack(self)
         self.undo_stack.cleanChanged.connect(self._update_window_title)
+        self._bg_anim_start: Optional[float] = None
+        self._bg_anim_timer = QTimer(self)
+        self._bg_anim_timer.timeout.connect(self._tick_bg_animation)
         self.setAcceptDrops(True)
 
         self._build_ui()
@@ -218,6 +222,7 @@ class MainWindow(QMainWindow):
         self.canvas.load_project(self.project, self.simulation_panel.state)
         self.canvas.select_block(sel)
         self._show_selected_block()
+        self._sync_bg_anim_timer()
         self.status_label.setText(
             f"{self.project.screen_width}x{self.project.screen_height} · "
             f"Compression V{self.project.compression_version} · "
@@ -255,11 +260,13 @@ class MainWindow(QMainWindow):
         self._selected_type_id = type_id
         self.layers_panel.refresh(self.project, type_id)
         self._show_selected_block()
+        self._sync_bg_anim_timer()
 
     def _on_layers_selected(self, type_id: int) -> None:
         self._selected_type_id = type_id
         self.canvas.select_block(type_id)
         self._show_selected_block()
+        self._sync_bg_anim_timer()
 
     # ---- block editing ---------------------------------------------------
     def _on_block_moved(self, type_id: int, x: int, y: int) -> None:
@@ -419,6 +426,38 @@ class MainWindow(QMainWindow):
 
     # ---- simulation -------------------------------------------------------
     def _on_sim_changed(self, sim: SimState) -> None:
+        self._sync_bg_anim_timer()
+        self.canvas.load_project(self.project, sim)
+
+    def _sync_bg_anim_timer(self) -> None:
+        sim = self.simulation_panel.state
+        bg = self.project.background_block()
+        should_animate = (
+            sim.is_live
+            and bg is not None
+            and bg.visible
+            and bg.images_count > 1
+            and bg.animation_speed > 0
+        )
+        if should_animate:
+            interval = max(16, bg.animation_speed)
+            if not self._bg_anim_timer.isActive():
+                self._bg_anim_start = time.monotonic()
+                sim.anim_elapsed_ms = 0
+                self._bg_anim_timer.setInterval(interval)
+                self._bg_anim_timer.start()
+            elif self._bg_anim_timer.interval() != interval:
+                self._bg_anim_timer.setInterval(interval)
+        else:
+            if self._bg_anim_timer.isActive():
+                self._bg_anim_timer.stop()
+            self._bg_anim_start = None
+
+    def _tick_bg_animation(self) -> None:
+        sim = self.simulation_panel.state
+        if self._bg_anim_start is None:
+            self._bg_anim_start = time.monotonic()
+        sim.anim_elapsed_ms = int((time.monotonic() - self._bg_anim_start) * 1000)
         self.canvas.load_project(self.project, sim)
 
     # ---- file operations ----------------------------------------------------

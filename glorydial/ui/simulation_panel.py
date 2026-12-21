@@ -132,12 +132,16 @@ class SimulationPanel(QWidget):
         self.changed.emit(self.state)
 
     def _on_live_toggled(self, checked) -> None:
-        if checked:
+        is_live = bool(checked)
+        self.state.is_live = is_live
+        self.state.anim_elapsed_ms = 0
+        if is_live:
             self._live_timer.start()
             self.datetime_edit.setEnabled(False)
         else:
             self._live_timer.stop()
             self.datetime_edit.setEnabled(True)
+        self.changed.emit(self.state)
 
     def _tick_live(self) -> None:
         self.state.dt = datetime.now()
