@@ -8,9 +8,10 @@ from __future__ import annotations
 from typing import List, Optional
 
 from PyQt6.QtCore import QRect, QRectF, QSize, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPalette
+from PyQt6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPalette, QPixmap
 from PyQt6.QtWidgets import (
     QAbstractButton,
+    QButtonGroup,
     QCheckBox,
     QColorDialog,
     QComboBox,
@@ -20,6 +21,7 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QRadioButton,
     QSpinBox,
     QStyle,
     QStyledItemDelegate,
@@ -165,12 +167,56 @@ class ToggleSwitch(QAbstractButton):
         p.end()
 
 
+def _make_align_icon(mode: str, size: int = 16) -> QIcon:
+    """Draw a crisp 16x16 alignment icon for the Position & Timing panel."""
+    pm = QPixmap(size, size)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+
+    guide = QColor("#6ca0ff")
+    bar = QColor("#e0e2e8")
+
+    if mode == "left":
+        p.fillRect(2, 2, 1, 12, guide)
+        p.fillRect(4, 4, 9, 3, bar)
+        p.fillRect(4, 9, 6, 3, bar)
+    elif mode == "center_h":
+        p.fillRect(8, 2, 1, 12, guide)
+        p.fillRect(3, 4, 11, 3, bar)
+        p.fillRect(5, 9, 7, 3, bar)
+    elif mode == "right":
+        p.fillRect(13, 2, 1, 12, guide)
+        p.fillRect(3, 4, 9, 3, bar)
+        p.fillRect(6, 9, 6, 3, bar)
+    elif mode == "top":
+        p.fillRect(2, 2, 12, 1, guide)
+        p.fillRect(4, 4, 3, 9, bar)
+        p.fillRect(9, 4, 3, 6, bar)
+    elif mode == "center_v":
+        p.fillRect(2, 8, 12, 1, guide)
+        p.fillRect(4, 3, 3, 11, bar)
+        p.fillRect(9, 5, 3, 7, bar)
+    elif mode == "bottom":
+        p.fillRect(2, 13, 12, 1, guide)
+        p.fillRect(4, 3, 3, 9, bar)
+        p.fillRect(9, 6, 3, 6, bar)
+    elif mode == "justify":
+        p.fillRect(2, 3, 12, 2, bar)
+        p.fillRect(2, 7, 12, 2, bar)
+        p.fillRect(2, 11, 12, 2, bar)
+
+    p.end()
+    return QIcon(pm)
+
+
 class PropertiesPanel(QWidget):
     property_changed = pyqtSignal(int, str, object)  # type_id, field name, value
     properties_changed = pyqtSignal(list, str, object)  # list[int], field name, value
     text_config_changed = pyqtSignal(int, object)  # type_id, TextLayerConfig
     text_field_changed = pyqtSignal(list, str, object)  # list[int], field name, value
     folder_fonts_refresh_requested = pyqtSignal()
+    align_requested = pyqtSignal(str)  # "left", "center_h", "right", "top", "center_v", "bottom"
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -189,6 +235,7 @@ class PropertiesPanel(QWidget):
         self._last_text_tight_bounds: bool = False
         self._last_text_h_align: str = "center"
         self._last_text_v_align: str = "middle"
+        self._multi_align_target: str = "selection"  # "canvas", "selection", "key"
         self._folder_fonts: List[FolderFontEntry] = []
         self._has_bin_folder: bool = False
         self._updating = False
@@ -212,6 +259,62 @@ class PropertiesPanel(QWidget):
         form.addRow("X", self.x_spin)
         form.addRow("Y", self.y_spin)
         form.addRow("Animation Speed", self.anim_spin)
+
+        align_row = QWidget()
+        align_layout = QHBoxLayout(align_row)
+        align_layout.setContentsMargins(0, 0, 0, 0)
+        align_layout.setSpacing(4)
+        self.align_buttons: dict[str, QPushButton] = {}
+        align_specs = [
+            ("left", "AlignLeftButton", "Align Left"),
+            ("center_h", "AlignCenterHButton", "Align Center Horizontally"),
+            ("right", "AlignRightButton", "Align Right"),
+            ("top", "AlignTopButton", "Align Top"),
+            ("center_v", "AlignCenterVButton", "Align Middle Vertically"),
+            ("bottom", "AlignBottomButton", "Align Bottom"),
+        ]
+        for mode, obj_name, tooltip in align_specs:
+            btn = QPushButton()
+            btn.setObjectName(obj_name)
+            btn.setIcon(_make_align_icon(mode))
+            btn.setIconSize(QSize(16, 16))
+            btn.setFixedSize(28, 28)
+            btn.setToolTip(tooltip)
+            btn.clicked.connect(lambda _checked=False, m=mode: self.align_requested.emit(m))
+            align_layout.addWidget(btn)
+            self.align_buttons[mode] = btn
+        align_layout.addStretch(1)
+        form.addRow("Align", align_row)
+
+        align_target_row = QWidget()
+        align_target_layout = QHBoxLayout(align_target_row)
+        align_target_layout.setContentsMargins(0, 0, 0, 0)
+        align_target_layout.setSpacing(8)
+        self.align_target_group = QButtonGroup(self)
+        self.align_target_group.setExclusive(True)
+        self.align_to_canvas_radio = QRadioButton("Canvas")
+        self.align_to_canvas_radio.setObjectName("AlignToCanvasRadio")
+        self.align_to_canvas_radio.setToolTip("Align selected layers to the watchface canvas")
+        self.align_to_selection_radio = QRadioButton("Selection")
+        self.align_to_selection_radio.setObjectName("AlignToSelectionRadio")
+        self.align_to_selection_radio.setToolTip("Align selected layers to each other's bounding box")
+        self.align_to_key_radio = QRadioButton("Key layer")
+        self.align_to_key_radio.setObjectName("AlignToKeyRadio")
+        self.align_to_key_radio.setToolTip("Align selected layers to the first selected layer")
+        self.align_to_canvas_radio.setChecked(True)
+        self.align_to_selection_radio.setEnabled(False)
+        self.align_to_key_radio.setEnabled(False)
+        for val, rb in (
+            ("canvas", self.align_to_canvas_radio),
+            ("selection", self.align_to_selection_radio),
+            ("key", self.align_to_key_radio),
+        ):
+            rb.toggled.connect(lambda checked, v=val: self._on_align_target_toggled(checked, v))
+            self.align_target_group.addButton(rb)
+            align_target_layout.addWidget(rb)
+        align_target_layout.addStretch(1)
+        form.addRow("Align to", align_target_row)
+
         layout.addWidget(general_box)
 
         appearance_box = QGroupBox("Appearance")
@@ -272,21 +375,26 @@ class PropertiesPanel(QWidget):
         self.text_enabled_check.stateChanged.connect(self._on_text_enabled_changed)
         form5.addRow(self.text_enabled_check)
 
-        source_row = QWidget()
-        source_layout = QHBoxLayout(source_row)
-        source_layout.setContentsMargins(0, 0, 0, 0)
-        source_layout.setSpacing(6)
+        source_aa_row = QWidget()
+        source_aa_layout = QHBoxLayout(source_aa_row)
+        source_aa_layout.setContentsMargins(0, 0, 0, 0)
+        source_aa_layout.setSpacing(6)
         self.text_source_system_lbl = QLabel("System")
         self.text_source_switch = ToggleSwitch()
         self.text_source_switch.setObjectName("FontSourceSwitch")
         self.text_source_switch.setToolTip("Toggle between system fonts and fonts in the current .bin folder")
         self.text_source_switch.toggled.connect(self._on_font_source_toggled)
         self.text_source_folder_lbl = QLabel("Folder")
-        source_layout.addWidget(self.text_source_system_lbl)
-        source_layout.addWidget(self.text_source_switch)
-        source_layout.addWidget(self.text_source_folder_lbl)
-        source_layout.addStretch(1)
-        form5.addRow("Font source", source_row)
+        source_aa_layout.addWidget(self.text_source_system_lbl)
+        source_aa_layout.addWidget(self.text_source_switch)
+        source_aa_layout.addWidget(self.text_source_folder_lbl)
+        source_aa_layout.addStretch(1)
+        self.text_antialias_check = QCheckBox("Anti-aliasing")
+        self.text_antialias_check.setObjectName("TextAntialiasCheck")
+        self.text_antialias_check.setChecked(True)
+        self.text_antialias_check.stateChanged.connect(self._on_text_antialias_changed)
+        source_aa_layout.addWidget(self.text_antialias_check)
+        form5.addRow("Source", source_aa_row)
 
         font_container = QWidget()
         font_container_layout = QVBoxLayout(font_container)
@@ -306,7 +414,10 @@ class PropertiesPanel(QWidget):
         self.text_folder_font_combo.setObjectName("FolderFontCombo")
         self.text_folder_font_combo.setItemDelegate(FontPreviewDelegate(is_system_combo=False, parent=self.text_folder_font_combo))
         self.text_folder_font_combo.currentIndexChanged.connect(self._on_text_folder_font_changed)
-        self.text_folder_refresh_btn = QPushButton("↻")
+        self.text_folder_refresh_btn = QPushButton()
+        self.text_folder_refresh_btn.setObjectName("RescanFolderFontsButton")
+        self.text_folder_refresh_btn.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_BrowserReload))
+        self.text_folder_refresh_btn.setIconSize(QSize(14, 14))
         self.text_folder_refresh_btn.setFixedWidth(28)
         self.text_folder_refresh_btn.setToolTip("Rescan current .bin folder for fonts")
         self.text_folder_refresh_btn.clicked.connect(self.folder_fonts_refresh_requested.emit)
@@ -317,59 +428,111 @@ class PropertiesPanel(QWidget):
 
         form5.addRow("Font", font_container)
 
+        size_color_row = QWidget()
+        size_color_layout = QHBoxLayout(size_color_row)
+        size_color_layout.setContentsMargins(0, 0, 0, 0)
+        size_color_layout.setSpacing(6)
         self.text_size_spin = QSpinBox()
         self.text_size_spin.setRange(1, 500)
         self.text_size_spin.setSuffix(" px")
         self.text_size_spin.valueChanged.connect(self._on_text_size_changed)
-        form5.addRow("Font size", self.text_size_spin)
-
         self.text_color_btn = QPushButton("#FFFFFF")
         self.text_color_btn.clicked.connect(self._on_pick_text_color)
-        form5.addRow("Color", self.text_color_btn)
+        size_color_layout.addWidget(self.text_size_spin, 1)
+        size_color_layout.addWidget(QLabel("Color"))
+        size_color_layout.addWidget(self.text_color_btn, 1)
+        form5.addRow("Size", size_color_row)
 
-        self.text_antialias_check = QCheckBox("Anti-aliasing")
-        self.text_antialias_check.setObjectName("TextAntialiasCheck")
-        self.text_antialias_check.setChecked(True)
-        self.text_antialias_check.stateChanged.connect(self._on_text_antialias_changed)
-        form5.addRow(self.text_antialias_check)
-
-        self.text_auto_size_check = QCheckBox("Auto size (pad to largest)")
+        sizing_checks_row = QWidget()
+        sizing_checks_layout = QHBoxLayout(sizing_checks_row)
+        sizing_checks_layout.setContentsMargins(0, 0, 0, 0)
+        sizing_checks_layout.setSpacing(8)
+        self.text_auto_size_check = QCheckBox("Auto size")
+        self.text_auto_size_check.setToolTip("Auto size (pad to largest)")
         self.text_auto_size_check.stateChanged.connect(self._on_text_auto_size_changed)
-        form5.addRow(self.text_auto_size_check)
-
-        self.text_tight_bounds_check = QCheckBox("Fit to glyph pixels (ignore line height)")
+        self.text_tight_bounds_check = QCheckBox("Fit to glyph pixels")
         self.text_tight_bounds_check.setObjectName("TextTightBoundsCheck")
+        self.text_tight_bounds_check.setToolTip("Fit to glyph pixels (ignore line height)")
         self.text_tight_bounds_check.stateChanged.connect(self._on_text_tight_bounds_changed)
-        form5.addRow(self.text_tight_bounds_check)
+        sizing_checks_layout.addWidget(self.text_auto_size_check)
+        sizing_checks_layout.addWidget(self.text_tight_bounds_check)
+        sizing_checks_layout.addStretch(1)
+        form5.addRow(sizing_checks_row)
 
-        self.text_h_align_combo = QComboBox()
-        self.text_h_align_combo.setObjectName("TextHAlignCombo")
-        self.text_h_align_combo.addItem("Center", "center")
-        self.text_h_align_combo.addItem("Left", "left")
-        self.text_h_align_combo.addItem("Right", "right")
-        self.text_h_align_combo.addItem("Justified", "justify")
-        self.text_h_align_combo.currentIndexChanged.connect(self._on_text_h_align_changed)
-        form5.addRow("H align", self.text_h_align_combo)
+        text_align_row = QWidget()
+        text_align_layout = QHBoxLayout(text_align_row)
+        text_align_layout.setContentsMargins(0, 0, 0, 0)
+        text_align_layout.setSpacing(2)
 
-        self.text_v_align_combo = QComboBox()
-        self.text_v_align_combo.setObjectName("TextVAlignCombo")
-        self.text_v_align_combo.addItem("Middle", "middle")
-        self.text_v_align_combo.addItem("Top", "top")
-        self.text_v_align_combo.addItem("Bottom", "bottom")
-        self.text_v_align_combo.currentIndexChanged.connect(self._on_text_v_align_changed)
-        form5.addRow("V align", self.text_v_align_combo)
+        self.text_h_align_group = QButtonGroup(self)
+        self.text_h_align_group.setExclusive(True)
+        self.text_h_align_buttons: dict[str, QPushButton] = {}
+        for val, icon_mode, obj_name, tip in (
+            ("left", "left", "TextHAlignLeftButton", "Horizontal align: Left"),
+            ("center", "center_h", "TextHAlignCenterButton", "Horizontal align: Center"),
+            ("right", "right", "TextHAlignRightButton", "Horizontal align: Right"),
+            ("justify", "justify", "TextHAlignJustifyButton", "Horizontal align: Justified"),
+        ):
+            btn = QPushButton()
+            btn.setObjectName(obj_name)
+            btn.setCheckable(True)
+            btn.setIcon(_make_align_icon(icon_mode))
+            btn.setIconSize(QSize(14, 14))
+            btn.setFixedSize(26, 24)
+            btn.setToolTip(tip)
+            btn.setProperty("align_value", val)
+            if val == "center":
+                btn.setChecked(True)
+            btn.clicked.connect(lambda _checked=False, v=val: self._on_text_h_align_changed(v))
+            self.text_h_align_group.addButton(btn)
+            self.text_h_align_buttons[val] = btn
+            text_align_layout.addWidget(btn)
 
+        text_align_layout.addSpacing(8)
+
+        self.text_v_align_group = QButtonGroup(self)
+        self.text_v_align_group.setExclusive(True)
+        self.text_v_align_buttons: dict[str, QPushButton] = {}
+        for val, icon_mode, obj_name, tip in (
+            ("top", "top", "TextVAlignTopButton", "Vertical align: Top"),
+            ("middle", "center_v", "TextVAlignMiddleButton", "Vertical align: Middle"),
+            ("bottom", "bottom", "TextVAlignBottomButton", "Vertical align: Bottom"),
+        ):
+            btn = QPushButton()
+            btn.setObjectName(obj_name)
+            btn.setCheckable(True)
+            btn.setIcon(_make_align_icon(icon_mode))
+            btn.setIconSize(QSize(14, 14))
+            btn.setFixedSize(26, 24)
+            btn.setToolTip(tip)
+            btn.setProperty("align_value", val)
+            if val == "middle":
+                btn.setChecked(True)
+            btn.clicked.connect(lambda _checked=False, v=val: self._on_text_v_align_changed(v))
+            self.text_v_align_group.addButton(btn)
+            self.text_v_align_buttons[val] = btn
+            text_align_layout.addWidget(btn)
+
+        text_align_layout.addStretch(1)
+        form5.addRow("Align", text_align_row)
+
+        wh_row = QWidget()
+        wh_layout = QHBoxLayout(wh_row)
+        wh_layout.setContentsMargins(0, 0, 0, 0)
+        wh_layout.setSpacing(6)
         self.text_width_spin = QSpinBox()
         self.text_width_spin.setRange(1, 2000)
         self.text_width_spin.setSuffix(" px")
         self.text_width_spin.valueChanged.connect(self._on_text_width_changed)
-        form5.addRow("Width", self.text_width_spin)
-
         self.text_height_spin = QSpinBox()
         self.text_height_spin.setRange(1, 2000)
         self.text_height_spin.setSuffix(" px")
         self.text_height_spin.valueChanged.connect(self._on_text_height_changed)
-        form5.addRow("Height", self.text_height_spin)
+        wh_layout.addWidget(QLabel("W"))
+        wh_layout.addWidget(self.text_width_spin, 1)
+        wh_layout.addWidget(QLabel("H"))
+        wh_layout.addWidget(self.text_height_spin, 1)
+        form5.addRow("Frame", wh_row)
 
         layout.addWidget(self.text_box)
         self.text_box.setVisible(False)
@@ -528,19 +691,37 @@ class PropertiesPanel(QWidget):
         self._last_text_tight_bounds = checked
         self._emit_text_field_or_full("tight_bounds", checked)
 
-    def _on_text_h_align_changed(self, _index: int) -> None:
-        if self._updating or not self._blocks:
-            return
-        val = self.text_h_align_combo.currentData() or "center"
-        self._last_text_h_align = val
-        self._emit_text_field_or_full("h_align", val)
+    def _selected_text_h_align(self) -> str:
+        for val, btn in self.text_h_align_buttons.items():
+            if btn.isChecked():
+                return val
+        return "center"
 
-    def _on_text_v_align_changed(self, _index: int) -> None:
+    def _set_text_h_align(self, value: str) -> None:
+        target = value if value in self.text_h_align_buttons else "center"
+        self.text_h_align_buttons[target].setChecked(True)
+
+    def _selected_text_v_align(self) -> str:
+        for val, btn in self.text_v_align_buttons.items():
+            if btn.isChecked():
+                return val
+        return "middle"
+
+    def _set_text_v_align(self, value: str) -> None:
+        target = value if value in self.text_v_align_buttons else "middle"
+        self.text_v_align_buttons[target].setChecked(True)
+
+    def _on_text_h_align_changed(self, value: str) -> None:
         if self._updating or not self._blocks:
             return
-        val = self.text_v_align_combo.currentData() or "middle"
-        self._last_text_v_align = val
-        self._emit_text_field_or_full("v_align", val)
+        self._last_text_h_align = value or "center"
+        self._emit_text_field_or_full("h_align", self._last_text_h_align)
+
+    def _on_text_v_align_changed(self, value: str) -> None:
+        if self._updating or not self._blocks:
+            return
+        self._last_text_v_align = value or "middle"
+        self._emit_text_field_or_full("v_align", self._last_text_v_align)
 
     def _on_text_width_changed(self, value: int) -> None:
         if self._updating or not self._blocks:
@@ -634,8 +815,8 @@ class PropertiesPanel(QWidget):
             self.text_antialias_check,
             self.text_auto_size_check,
             self.text_tight_bounds_check,
-            self.text_h_align_combo,
-            self.text_v_align_combo,
+            *self.text_h_align_buttons.values(),
+            *self.text_v_align_buttons.values(),
         ):
             w.setEnabled(enabled)
         self.text_folder_font_combo.setEnabled(enabled and bool(self._folder_fonts))
@@ -688,8 +869,8 @@ class PropertiesPanel(QWidget):
         self._last_text_color = self._text_color
         self._last_text_antialias = self.text_antialias_check.isChecked()
         self._last_text_tight_bounds = self.text_tight_bounds_check.isChecked()
-        self._last_text_h_align = self.text_h_align_combo.currentData() or "center"
-        self._last_text_v_align = self.text_v_align_combo.currentData() or "middle"
+        self._last_text_h_align = self._selected_text_h_align()
+        self._last_text_v_align = self._selected_text_v_align()
 
         cfg = TextLayerConfig(
             enabled=self.text_enabled_check.isChecked(),
@@ -728,11 +909,41 @@ class PropertiesPanel(QWidget):
         else:
             spin.setToolTip("")
 
+    def align_target(self) -> str:
+        """Return active alignment reference: 'canvas', 'selection', or 'key'."""
+        if self.align_to_canvas_radio.isChecked():
+            return "canvas"
+        if self.align_to_key_radio.isChecked():
+            return "key"
+        return "selection"
+
+    def _on_align_target_toggled(self, checked: bool, value: str) -> None:
+        if not checked or self._updating:
+            return
+        if len(self._blocks) >= 2:
+            self._multi_align_target = value
+
+    def _update_align_target_controls(self, block_count: int) -> None:
+        multi = block_count >= 2
+        self.align_to_selection_radio.setEnabled(multi)
+        self.align_to_key_radio.setEnabled(multi)
+        if multi:
+            target = self._multi_align_target
+        else:
+            target = "canvas"
+        if target == "canvas":
+            self.align_to_canvas_radio.setChecked(True)
+        elif target == "key":
+            self.align_to_key_radio.setChecked(True)
+        else:
+            self.align_to_selection_radio.setChecked(True)
+
     def show_blocks(self, blocks: List[Block]) -> None:
         self._updating = True
         try:
             self._blocks = list(blocks)
             self._type_ids = [b.type_id for b in blocks]
+            self._update_align_target_controls(len(blocks))
             if not blocks:
                 self._block = None
                 self._type_id = None
@@ -795,10 +1006,8 @@ class PropertiesPanel(QWidget):
                         self._set_tristate_check(self.text_antialias_check, [self._last_text_antialias])
                         self._set_tristate_check(self.text_auto_size_check, [True])
                         self._set_tristate_check(self.text_tight_bounds_check, [self._last_text_tight_bounds])
-                        idx_h = self.text_h_align_combo.findData(self._last_text_h_align)
-                        self.text_h_align_combo.setCurrentIndex(idx_h if idx_h >= 0 else 0)
-                        idx_v = self.text_v_align_combo.findData(self._last_text_v_align)
-                        self.text_v_align_combo.setCurrentIndex(idx_v if idx_v >= 0 else 0)
+                        self._set_text_h_align(self._last_text_h_align)
+                        self._set_text_v_align(self._last_text_v_align)
                         self._set_spin_mixed(self.text_width_spin, [max(1, block.width or 40)])
                         self._set_spin_mixed(self.text_height_spin, [max(1, block.height or 40)])
                     else:
@@ -814,10 +1023,8 @@ class PropertiesPanel(QWidget):
                         self._set_tristate_check(self.text_antialias_check, [cfg.antialias])
                         self._set_tristate_check(self.text_auto_size_check, [cfg.auto_size])
                         self._set_tristate_check(self.text_tight_bounds_check, [cfg.tight_bounds])
-                        idx_h = self.text_h_align_combo.findData(cfg.h_align or "center")
-                        self.text_h_align_combo.setCurrentIndex(idx_h if idx_h >= 0 else 0)
-                        idx_v = self.text_v_align_combo.findData(cfg.v_align or "middle")
-                        self.text_v_align_combo.setCurrentIndex(idx_v if idx_v >= 0 else 0)
+                        self._set_text_h_align(cfg.h_align or "center")
+                        self._set_text_v_align(cfg.v_align or "middle")
                         if cfg.auto_size:
                             self._set_spin_mixed(self.text_width_spin, [max(1, block.width or cfg.width or 40)])
                             self._set_spin_mixed(self.text_height_spin, [max(1, block.height or cfg.height or 40)])
@@ -895,11 +1102,9 @@ class PropertiesPanel(QWidget):
                 self._set_tristate_check(self.text_tight_bounds_check, tight_vals)
 
                 h_val = (first_cfg.h_align if first_cfg else self._last_text_h_align) or "center"
-                idx_h = self.text_h_align_combo.findData(h_val)
-                self.text_h_align_combo.setCurrentIndex(idx_h if idx_h >= 0 else 0)
+                self._set_text_h_align(h_val)
                 v_val = (first_cfg.v_align if first_cfg else self._last_text_v_align) or "middle"
-                idx_v = self.text_v_align_combo.findData(v_val)
-                self.text_v_align_combo.setCurrentIndex(idx_v if idx_v >= 0 else 0)
+                self._set_text_v_align(v_val)
 
                 widths = [
                     max(1, (b.width or (b.text_config.width if b.text_config else 0) or 40))

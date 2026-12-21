@@ -119,6 +119,7 @@ class MainWindow(QMainWindow):
         self.properties_panel.text_config_changed.connect(self._on_text_config_changed)
         self.properties_panel.text_field_changed.connect(self._on_text_field_changed)
         self.properties_panel.folder_fonts_refresh_requested.connect(self._refresh_folder_fonts)
+        self.properties_panel.align_requested.connect(self._align_selected)
         self.properties_dock = QDockWidget("Properties", self)
         self.properties_dock.setObjectName("PropertiesDock")
         self.properties_dock.setWidget(self._wrap_in_scroll_area(self.properties_panel))
@@ -432,10 +433,19 @@ class MainWindow(QMainWindow):
             ref_left, ref_top = 0, 0
             ref_right, ref_bottom = self.project.screen_width, self.project.screen_height
         else:
-            ref_left = min(b.x for b in blocks)
-            ref_top = min(b.y for b in blocks)
-            ref_right = max(b.x + b.width for b in blocks)
-            ref_bottom = max(b.y + b.height for b in blocks)
+            target = self.properties_panel.align_target()
+            if target == "canvas":
+                ref_left, ref_top = 0, 0
+                ref_right, ref_bottom = self.project.screen_width, self.project.screen_height
+            elif target == "key":
+                key = blocks[0]
+                ref_left, ref_top = key.x, key.y
+                ref_right, ref_bottom = key.x + key.width, key.y + key.height
+            else:
+                ref_left = min(b.x for b in blocks)
+                ref_top = min(b.y for b in blocks)
+                ref_right = max(b.x + b.width for b in blocks)
+                ref_bottom = max(b.y + b.height for b in blocks)
         ref_cx = (ref_left + ref_right) / 2.0
         ref_cy = (ref_top + ref_bottom) / 2.0
 
