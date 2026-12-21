@@ -13,7 +13,7 @@ import hashlib
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
-from PIL import Image
+from PIL import Image, ImageColor
 
 from . import block_schema
 
@@ -105,6 +105,7 @@ class Block:
     visible: bool = True  # ClockFaceEdit's "isLookImage" show/hide toggle
     digit_glyph_offset: int = 0
     text_config: Optional[TextLayerConfig] = None
+    background_color: Optional[str] = None
     """Only meaningful for compound multi-digit blocks (see
     model.block_schema.compound_digit_count and
     rendering/simulation.py). Neither ReadBinFile.java nor
@@ -128,6 +129,21 @@ class Block:
     @property
     def is_hand(self) -> bool:
         return block_schema.is_hand(self.type_id)
+
+    @property
+    def uses_background_color(self) -> bool:
+        return (
+            self.type_id == block_schema.BACKGROUND_ID
+            and not self.frames
+            and bool(self.background_color)
+        )
+
+    def solid_background_image(self, width: int, height: int) -> Optional[Image.Image]:
+        if not self.uses_background_color or width <= 0 or height <= 0:
+            return None
+        rgb = ImageColor.getrgb(self.background_color)
+        rgba = (rgb[0], rgb[1], rgb[2], 255)
+        return Image.new("RGBA", (width, height), rgba)
 
     @property
     def images_count(self) -> int:

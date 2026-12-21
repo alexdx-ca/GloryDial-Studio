@@ -39,6 +39,9 @@ def save_sidecar(project: Project, bin_path: str) -> Path:
         "version": 1,
         "text_layers": text_layers,
     }
+    bg = project.background_block()
+    if bg is not None and bg.uses_background_color:
+        payload["background_color"] = bg.background_color
     with open(out_path, "w", encoding="utf-8") as fh:
         json.dump(payload, fh, indent=2, ensure_ascii=False)
     return out_path
@@ -58,9 +61,16 @@ def load_sidecar(project: Project, bin_path: str) -> bool:
     with open(in_path, "r", encoding="utf-8") as fh:
         payload = json.load(fh)
 
+    bg_color = payload.get("background_color")
+    if isinstance(bg_color, str) and bg_color:
+        bg = project.background_block()
+        if bg is not None:
+            bg.background_color = bg_color
+            bg.frames = []
+
     text_layers = payload.get("text_layers", {})
     if not isinstance(text_layers, dict):
-        return False
+        return bool(bg_color)
 
     for type_id_str, raw in text_layers.items():
         try:

@@ -175,6 +175,12 @@ class PropertiesPanel(QWidget):
         self._type_id: Optional[int] = None
         self._block: Optional[Block] = None
         self._text_color: str = "#FFFFFF"
+        self._bg_color: Optional[str] = None
+        self._last_font_source: str = "system"
+        self._last_font_file: str = ""
+        self._last_font_family: str = "Sans Serif"
+        self._last_font_size: int = 32
+        self._last_text_color: str = "#FFFFFF"
         self._folder_fonts: List[FolderFontEntry] = []
         self._has_bin_folder: bool = False
         self._updating = False
@@ -207,6 +213,26 @@ class PropertiesPanel(QWidget):
             lambda v: self._emit("black_is_transparent", bool(v))
         )
         form2.addRow(self.black_transparent_check)
+
+        self.bg_color_label = QLabel("Background color")
+        self.bg_color_row = QWidget()
+        bg_color_layout = QHBoxLayout(self.bg_color_row)
+        bg_color_layout.setContentsMargins(0, 0, 0, 0)
+        bg_color_layout.setSpacing(4)
+        self.bg_color_btn = QPushButton("Select color...")
+        self.bg_color_btn.setObjectName("BackgroundColorButton")
+        self.bg_color_btn.clicked.connect(self._on_pick_bg_color)
+        self.bg_color_clear_btn = QPushButton("×")
+        self.bg_color_clear_btn.setObjectName("BackgroundColorClearButton")
+        self.bg_color_clear_btn.setFixedWidth(28)
+        self.bg_color_clear_btn.setToolTip("Clear background color")
+        self.bg_color_clear_btn.clicked.connect(self._on_clear_bg_color)
+        bg_color_layout.addWidget(self.bg_color_btn, 1)
+        bg_color_layout.addWidget(self.bg_color_clear_btn)
+        form2.addRow(self.bg_color_label, self.bg_color_row)
+        self.bg_color_label.setVisible(False)
+        self.bg_color_row.setVisible(False)
+
         layout.addWidget(appearance_box)
 
         self.arrow_box = QGroupBox("Hand geometry (ArrowInfo)")
@@ -345,6 +371,35 @@ class PropertiesPanel(QWidget):
         if field:
             self.property_changed.emit(self._type_id, field, sender.value())
 
+    def _on_pick_bg_color(self) -> None:
+        if self._type_id is None:
+            return
+        initial = QColor(self._bg_color) if self._bg_color else QColor("#000000")
+        color = QColorDialog.getColor(initial, self, "Select background color")
+        if color.isValid():
+            self._bg_color = color.name().upper()
+            self._update_bg_color_button()
+            self._emit("background_color", self._bg_color)
+
+    def _on_clear_bg_color(self) -> None:
+        if self._type_id is None or self._bg_color is None:
+            return
+        self._bg_color = None
+        self._update_bg_color_button()
+        self._emit("background_color", None)
+
+    def _update_bg_color_button(self) -> None:
+        if self._bg_color:
+            self.bg_color_btn.setText(self._bg_color)
+            self.bg_color_btn.setStyleSheet(
+                f"background-color: {self._bg_color}; color: {'#000000' if QColor(self._bg_color).lightness() > 128 else '#FFFFFF'};"
+            )
+            self.bg_color_clear_btn.setEnabled(True)
+        else:
+            self.bg_color_btn.setText("Select color...")
+            self.bg_color_btn.setStyleSheet("")
+            self.bg_color_clear_btn.setEnabled(False)
+
     def _on_pick_text_color(self) -> None:
         if self._type_id is None:
             return
@@ -452,6 +507,27 @@ class PropertiesPanel(QWidget):
             font_file = ""
             font_source = "system"
 
+        auto_size = self.text_auto_size_check.isChecked()
+        if auto_size:
+            if existing is not None and existing.width > 0 and existing.height > 0:
+                cfg_width = existing.width
+                cfg_height = existing.height
+            else:
+                cfg_width = self.text_width_spin.value()
+                cfg_height = self.text_height_spin.value()
+        elif existing is not None and existing.auto_size and existing.width > 0 and existing.height > 0:
+            cfg_width = existing.width
+            cfg_height = existing.height
+        else:
+            cfg_width = self.text_width_spin.value()
+            cfg_height = self.text_height_spin.value()
+
+        self._last_font_source = font_source
+        self._last_font_file = font_file
+        self._last_font_family = font_family
+        self._last_font_size = self.text_size_spin.value()
+        self._last_text_color = self._text_color
+
         cfg = TextLayerConfig(
             enabled=self.text_enabled_check.isChecked(),
             font_source=font_source,
@@ -459,9 +535,9 @@ class PropertiesPanel(QWidget):
             font_family=font_family,
             font_size=self.text_size_spin.value(),
             color=self._text_color,
-            auto_size=self.text_auto_size_check.isChecked(),
-            width=self.text_width_spin.value(),
-            height=self.text_height_spin.value(),
+            auto_size=auto_size,
+            width=cfg_width,
+            height=cfg_height,
             frame_texts=texts,
         )
         self.text_config_changed.emit(self._type_id, cfg)
@@ -472,8 +548,11 @@ class PropertiesPanel(QWidget):
             self._block = block
             if block is None:
                 self._type_id = None
+                self._bg_color = None
                 self.title.setText("No block selected")
                 self.subtitle.setText("")
+                self.bg_color_label.setVisible(False)
+                self.bg_color_row.setVisible(False)
                 self.text_box.setVisible(False)
                 self.setEnabled(False)
                 return
@@ -488,6 +567,14 @@ class PropertiesPanel(QWidget):
             self.y_spin.setValue(block.y)
             self.anim_spin.setValue(block.animation_speed)
             self.black_transparent_check.setChecked(block.black_is_transparent)
+            show_bg_color = (
+                block.type_id == block_schema.BACKGROUND_ID and not block.frames
+            )
+            self.bg_color_label.setVisible(show_bg_color)
+            self.bg_color_row.setVisible(show_bg_color)
+            if show_bg_color:
+                self._bg_color = block.background_color
+                self._update_bg_color_button()
             self.arrow_box.setVisible(block.is_hand)
             if block.is_hand:
                 self.arrow_full_spin.setValue(block.arrow_full_length)
@@ -505,10 +592,14 @@ class PropertiesPanel(QWidget):
                 cfg = block.text_config
                 if cfg is None:
                     self.text_enabled_check.setChecked(False)
-                    self.text_source_switch.setChecked(False)
-                    self.text_font_combo.setCurrentFont(QFont("Sans Serif"))
-                    self.text_size_spin.setValue(32)
-                    self._text_color = "#FFFFFF"
+                    use_folder = self._last_font_source == "folder"
+                    self.text_source_switch.setChecked(use_folder)
+                    if use_folder:
+                        self._select_folder_font(self._last_font_file, self._last_font_family)
+                    else:
+                        self.text_font_combo.setCurrentFont(QFont(self._last_font_family))
+                    self.text_size_spin.setValue(max(1, self._last_font_size))
+                    self._text_color = self._last_text_color
                     self.text_auto_size_check.setChecked(True)
                     self.text_width_spin.setValue(max(1, block.width or 40))
                     self.text_height_spin.setValue(max(1, block.height or 40))
@@ -523,8 +614,12 @@ class PropertiesPanel(QWidget):
                     self.text_size_spin.setValue(max(1, cfg.font_size))
                     self._text_color = cfg.color or "#FFFFFF"
                     self.text_auto_size_check.setChecked(cfg.auto_size)
-                    self.text_width_spin.setValue(max(1, cfg.width or block.width or 40))
-                    self.text_height_spin.setValue(max(1, cfg.height or block.height or 40))
+                    if cfg.auto_size:
+                        self.text_width_spin.setValue(max(1, block.width or cfg.width or 40))
+                        self.text_height_spin.setValue(max(1, block.height or cfg.height or 40))
+                    else:
+                        self.text_width_spin.setValue(max(1, cfg.width or block.width or 40))
+                        self.text_height_spin.setValue(max(1, cfg.height or block.height or 40))
                 self._update_color_button()
                 self._update_text_controls_enabled()
         finally:

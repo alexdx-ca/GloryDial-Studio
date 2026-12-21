@@ -32,7 +32,7 @@ import numpy as np
 
 from ..image_codec import argb6666, rgb565
 from ..model import block_schema
-from ..model.block import Block, Project
+from ..model.block import Block, Frame, Project
 from . import descriptor as desc_mod
 from . import dedup
 from . import header as header_mod
@@ -67,6 +67,11 @@ def validate_project(project: Project, version: int) -> ValidationReport:
 
     for block in project.blocks.values():
         if not block.frames:
+            if block.uses_background_color and version in (3, 4) and project.screen_width % 2 != 0:
+                report.error(
+                    f"'{block.name}' solid background is {project.screen_width} pixels wide. "
+                    f"Compression version {version} requires an even image width."
+                )
             continue
         w0, h0 = block.frames[0].width, block.frames[0].height
         for i, frame in enumerate(block.frames):
@@ -165,11 +170,17 @@ def compile_bin(project: Project, version: int) -> bytes:
         representative_id = representative_of.get(block.type_id, block.type_id)
         is_representative = representative_id == block.type_id
 
+        effective_frames = block.frames
+        if block.uses_background_color:
+            bg_img = block.solid_background_image(project.screen_width, project.screen_height)
+            if bg_img is not None:
+                effective_frames = [Frame(bg_img)]
+
         if not is_representative:
             start_address = resolved_address[representative_id]
         else:
             start_address = cursor
-            for frame in block.frames:
+            for frame in effective_frames:
                 if version in (3, 4):
                     frame_bytes = _pack_lz4_frame(frame.image, cursor, version)
                 else:
@@ -179,13 +190,13 @@ def compile_bin(project: Project, version: int) -> bytes:
 
         desc = desc_mod.BlockDescriptor(
             type_id=block.type_id,
-            width=block.width,
+            width=effective_frames[0].width if effective_frames else 0,
             start_address=start_address,
-            height=block.height,
+            height=effective_frames[0].height if effective_frames else 0,
             x=block.x,
             y=block.y,
             animation_speed=block.animation_speed,
-            images_count=block.images_count,
+            images_count=len(effective_frames),
             black_is_transparent=block.black_is_transparent,
             arrow_full_length=block.arrow_full_length if block.is_hand else 0,
             arrow_length_to_center=block.arrow_length_to_center if block.is_hand else 0,

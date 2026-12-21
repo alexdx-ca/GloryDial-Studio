@@ -73,16 +73,21 @@ class WatchCanvasScene(QGraphicsScene):
             self._draw_checker(project.screen_width, project.screen_height)
 
             bg = project.background_block()
-            if bg is not None and bg.visible and bg.frames:
-                image = bg.frames[resolve_frame_index(bg, sim)].image
-                if bg.black_is_transparent:
-                    image = renderer_mod._apply_black_is_transparent(image)
-                item = BlockItem(bg.type_id, movable=False)
-                item.setPixmap(pil_to_qpixmap(image))
-                item.setZValue(-1)
-                item.setPos(0, 0)
-                self.addItem(item)
-                self.items_by_block[bg.type_id] = item
+            if bg is not None and bg.visible:
+                bg_image = None
+                if bg.frames:
+                    bg_image = bg.frames[resolve_frame_index(bg, sim)].image
+                    if bg.black_is_transparent:
+                        bg_image = renderer_mod._apply_black_is_transparent(bg_image)
+                elif bg.uses_background_color:
+                    bg_image = bg.solid_background_image(project.screen_width, project.screen_height)
+                if bg_image is not None:
+                    item = BlockItem(bg.type_id, movable=False)
+                    item.setPixmap(pil_to_qpixmap(bg_image))
+                    item.setZValue(-1)
+                    item.setPos(0, 0)
+                    self.addItem(item)
+                    self.items_by_block[bg.type_id] = item
 
             z = 0
             for block in project.render_order_blocks():
