@@ -64,11 +64,29 @@ class SimState:
     is_live: bool = False
     anim_elapsed_ms: int = 0
     anim_frames: Dict[str, int] = field(default_factory=dict)
+    frame_overrides: Dict[int, int] = field(default_factory=dict)
 
     def clone(self) -> "SimState":
         data = dict(self.__dict__)
         data["anim_frames"] = dict(self.anim_frames)
+        data["frame_overrides"] = dict(self.frame_overrides)
         return SimState(**data)
+
+
+def animation_speed_to_fps(speed: int) -> float:
+    """Convert device animation_speed to real-device FPS.
+
+    Calibrated from hardware testing:
+      - speed <= 0  -> 0.0 FPS
+      - speed == 1  -> 1.0 FPS
+      - 1..100      -> linear interpolation from 1.0 FPS to 8.0 FPS
+      - > 100       -> linear scaling at 8 FPS per 100 (e.g. 200 -> 16.0 FPS)
+    """
+    if speed <= 0:
+        return 0.0
+    if speed <= 100:
+        return 1.0 + (speed - 1) * (7.0 / 99.0)
+    return speed * 0.08
 
 
 def _digit(value: int, place: int) -> int:
@@ -197,7 +215,8 @@ def _background_frame(block: Block, sim: SimState) -> int:
         return 0
     if block.name in sim.anim_frames:
         return sim.anim_frames[block.name] % block.images_count
-    return int((sim.anim_elapsed_ms * block.animation_speed) // 1000) % block.images_count
+    fps = animation_speed_to_fps(block.animation_speed)
+    return int((sim.anim_elapsed_ms * fps) // 1000) % block.images_count
 
 
 def resolve_frame_index(block: Block, sim: SimState) -> int:
@@ -207,6 +226,8 @@ def resolve_frame_index(block: Block, sim: SimState) -> int:
     also handles compound multi-digit blocks correctly."""
     if block.images_count == 0:
         return 0
+    if not sim.is_live and block.type_id in sim.frame_overrides:
+        return _clamp_index(int(sim.frame_overrides[block.type_id]), block.images_count)
     resolver = _RESOLVERS.get(block.name)
     if resolver is None:
         return 0
@@ -230,6 +251,8 @@ def resolve_display_frame_indices(block: Block, sim: SimState) -> List[int]:
     for why that offset exists and is not always 0."""
     if block.images_count == 0:
         return [0]
+    if not sim.is_live and block.type_id in sim.frame_overrides:
+        return [_clamp_index(int(sim.frame_overrides[block.type_id]), block.images_count)]
     n = block_schema.compound_digit_count(block.name)
     if n is None:
         return [resolve_frame_index(block, sim)]

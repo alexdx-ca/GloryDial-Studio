@@ -53,17 +53,13 @@ def validate_project(project: Project, version: int) -> ValidationReport:
 
     if version == 2:
         report.warn(
-            "Compression V2 reproduces two confirmed data-corruption bugs present "
-            "in ClockFaceEdit's own reference implementation (Frame.java): (1) the "
-            "last scanline of every RLE-compressed frame is often decoded "
-            "incorrectly on re-import, and (2) any run of pixels that gets grouped "
-            "by its 'packingChainPixels' optimization with a repeat-count greater "
-            "than 1 can substitute the wrong pixel value. Both were confirmed "
-            "against real image data during development - see formats/rle.py for "
-            "the full analysis. GloryDial Studio reproduces this exactly for "
-            "compatibility rather than silently 'fixing' the format. Prefer V1 "
-            "(always lossless) or V3/V4 (validated byte-exact against real device "
-            "exports) unless a specific device requires V2."
+            "Compression V2 reproduces a known quirk in ClockFaceEdit's reference "
+            "decoder (Frame.java): the last scanline of every RLE-compressed frame "
+            "can be decoded incorrectly on re-import due to an unguarded offset-table "
+            "lookahead (see formats/rle.py). Note: ClockFaceEdit's original "
+            "'packingChainPixels' pixel-substitution bug has been fixed in GloryDial "
+            "Studio's V2 encoder. Prefer V1 (always lossless) or V3/V4 (validated "
+            "byte-exact against real device exports) unless a specific device requires V2."
         )
 
     for block in project.blocks.values():

@@ -5,32 +5,20 @@ Ported as literally as possible from ``Frame.java``'s ``compression`` /
 ``packingChainPixels`` and ``countClonePixel``), including the exact
 byte-offset arithmetic.
 
-CONFIRMED REFERENCE-IMPLEMENTATION BUG (verified by re-reading
-Frame.java verbatim after this port initially looked "too corrupted to
-be a faithful port" - it is a faithful port): ``packingChainPixels``
-groups consecutive runs that share the same repeat-count into one
-compact record, and reconstructs each distinct pixel's bytes by
-grabbing a flat contiguous slice of the ORIGINAL line at an offset
-computed from ``sizeCurrentByte/pixelCount - 2 + count``. That offset
-formula is only correct when every run in the group has
-``repeatValue == 1`` (so there is no repetition to skip over between
-distinct pixels); for any group with ``repeatValue > 1`` it reads from
-the wrong position, silently substituting a wrong (usually nearby,
-already-seen) pixel value for one or more of the group's members. This
-was confirmed against the supplied reference file by isolating a
-single real scanline (block "DaysOfWeek", frame 0, row 14) that
-contains a [2,2,2]-run group and manually tracing both the Java
-source's arithmetic and the actual byte layout it reads from - the
-reconstructed pixel is provably wrong there, independent of any
-last-row/table issue. It is preserved here exactly rather than
-"corrected", per this project's compatibility-over-elegance rule -
-GloryDial Studio's V2 output and re-import behave identically to
-ClockFaceEdit's own. Affected rows are usually few and often visually
-minor (an adjacent, already-similar color substituted for one pixel),
-but this is a real, deterministic limitation of compression V2 in the
-original tool. Prefer V1 (always lossless, never compressed) or V3
-(byte-exact validated against a real device export) unless a specific
-device requires V2.
+FIXED REFERENCE-IMPLEMENTATION BUG: ClockFaceEdit's original Java
+``packingChainPixels`` grouped consecutive runs that shared the same
+repeat-count into one compact record, but reconstructed each distinct
+pixel's bytes by grabbing a flat contiguous slice of the ORIGINAL line
+at an offset computed from ``sizeCurrentByte/pixelCount - 2 + count``.
+That offset formula was only correct when every run in the group had
+``repeatValue == 1``; for any group with ``repeatValue > 1`` (such as
+equal-length stroke/hole/stroke runs in glyphs like "D" in DaysOfWeek /
+MonthsNames), it read from the wrong position and silently substituted
+an adjacent pixel value (e.g. filling glyph holes with the stroke color).
+GloryDial Studio fixes ``packing_chain_pixels`` by stepping ``byte_pos``
+by ``repeat * 2`` bytes per run (and chunking at 255 runs) so each
+distinct pixel is written once, matching what both the watch firmware
+and ``decompress()`` expect while keeping the exact V2 RLE wire format.
 
 Separately, and for the same underlying reason (the offset-table
 lookahead having no bounds check for the last row - see decompress()),

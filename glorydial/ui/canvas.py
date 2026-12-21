@@ -14,7 +14,7 @@ per-pixel BlackIsTransparent handling; dragging a hand still moves its
 
 from __future__ import annotations
 
-from typing import Dict, Optional
+from typing import Dict, Iterable, List, Optional, Tuple
 
 from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor, QImage, QPainter, QPen, QPixmap
@@ -165,23 +165,31 @@ class WatchCanvasScene(QGraphicsScene):
         rect.setZValue(-100)
         self.addItem(rect)
 
-    def selected_type_id(self) -> Optional[int]:
+    def selected_type_ids(self) -> List[int]:
         if self.rebuilding:
-            return None
+            return []
         try:
-            for item in self.selectedItems():
-                if isinstance(item, BlockItem):
-                    return item.type_id
+            return [
+                item.type_id
+                for item in self.selectedItems()
+                if isinstance(item, BlockItem)
+            ]
         except RuntimeError:
             # Items were destroyed mid-teardown (e.g. a rebuild triggered
             # re-entrantly by a signal handler) - nothing to select.
-            return None
-        return None
+            return []
+
+    def selected_type_id(self) -> Optional[int]:
+        ids = self.selected_type_ids()
+        return ids[0] if ids else None
 
 
 class WatchCanvasView(QGraphicsView):
     block_selected = pyqtSignal(object)  # Optional[int]
+    blocks_selected = pyqtSignal(list)  # list[int]
     block_moved = pyqtSignal(int, int, int)  # type_id, new_x, new_y
+    blocks_moved = pyqtSignal(list)  # list[tuple[int, int, int]]
+    delete_requested = pyqtSignal(list)  # list[int]
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -189,7 +197,7 @@ class WatchCanvasView(QGraphicsView):
         self.setScene(self._scene)
         self.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         self.setBackgroundBrush(QBrush(QColor(24, 25, 29)))
-        self.setDragMode(QGraphicsView.DragMode.NoDrag)
+        self.setDragMode(QGraphicsView.DragMode.RubberBandDrag)
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
         self.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorViewCenter)
         self._drag_start_positions: Dict[int, QPointF] = {}
@@ -228,16 +236,20 @@ class WatchCanvasView(QGraphicsView):
         self._zoom_factor = new_zoom
         self.scale(ratio, ratio)
 
-    def select_block(self, type_id: Optional[int]) -> None:
+    def select_blocks(self, type_ids: Iterable[int]) -> None:
+        id_set = set(type_ids)
         self._suppress_selection_signal = True
         try:
             self._scene.clearSelection()
-            if type_id is not None:
-                item = self._scene.items_by_block.get(type_id)
+            for tid in id_set:
+                item = self._scene.items_by_block.get(tid)
                 if item is not None:
                     item.setSelected(True)
         finally:
             self._suppress_selection_signal = False
+
+    def select_block(self, type_id: Optional[int]) -> None:
+        self.select_blocks([type_id] if type_id is not None else [])
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -257,7 +269,9 @@ class WatchCanvasView(QGraphicsView):
     def _on_selection_changed(self) -> None:
         if self._scene.rebuilding or self._suppress_selection_signal:
             return
-        self.block_selected.emit(self._scene.selected_type_id())
+        ids = self._scene.selected_type_ids()
+        self.blocks_selected.emit(ids)
+        self.block_selected.emit(ids[0] if ids else None)
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.MiddleButton:
@@ -277,22 +291,14 @@ class WatchCanvasView(QGraphicsView):
         if self._panning and event.button() == Qt.MouseButton.MiddleButton:
             super().mouseReleaseEvent(event)
             self._panning = False
-            self.setDragMode(QGraphicsView.DragMode.NoDrag)
+            self.setDragMode(QGraphicsView.DragMode.RubberBandDrag)
             return
         super().mouseReleaseEvent(event)
         # IMPORTANT: read every needed value from each QGraphicsItem into
-        # plain Python values FIRST, and only emit block_moved afterward.
-        # block_moved is connected (directly, same thread) to
-        # MainWindow._on_block_moved, which calls _refresh_all() ->
-        # canvas.load_project() -> scene.sync_from_project() -> a full
-        # scene.clear() - so by the time emit() returns, every BlockItem
-        # from before this call has been destroyed on the Qt side. Touching
-        # `item` again after emitting (this code used to call
-        # `item.setPos(start_pos)` right after emit) raises "wrapped C/C++
-        # object of type BlockItem has been deleted". Resetting the item's
-        # position is unnecessary anyway: the rebuild the emit triggers
-        # already replaces it with a freshly-positioned item.
-        moves = []
+        # plain Python values FIRST, and only emit block(s)_moved afterward.
+        # Emitting triggers a synchronous scene rebuild that destroys every
+        # previous BlockItem.
+        moves: List[Tuple[int, int, int]] = []
         for type_id, start_pos in self._drag_start_positions.items():
             item = self._scene.items_by_block.get(type_id)
             if item is None:
@@ -311,23 +317,46 @@ class WatchCanvasView(QGraphicsView):
             else:
                 moves.append((type_id, int(new_pos.x()), int(new_pos.y())))
         self._drag_start_positions.clear()
-        for type_id, x, y in moves:
-            self.block_moved.emit(type_id, x, y)
+        if moves:
+            self.blocks_moved.emit(moves)
 
     def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_A and (event.modifiers() & Qt.KeyboardModifier.ControlModifier):
+            self._scene.clearSelection()
+            for item in self._scene.items_by_block.values():
+                if item.flags() & QGraphicsItem.GraphicsItemFlag.ItemIsMovable:
+                    item.setSelected(True)
+            event.accept()
+            return
+        if event.key() == Qt.Key.Key_Escape:
+            self._scene.clearSelection()
+            event.accept()
+            return
+        if event.key() == Qt.Key.Key_Delete:
+            ids = self._scene.selected_type_ids()
+            if ids:
+                self.delete_requested.emit(ids)
+                event.accept()
+                return
         step = 5 if (event.modifiers() & Qt.KeyboardModifier.ShiftModifier) else 1
-        type_id = self._scene.selected_type_id()
-        if type_id is not None and event.key() in (
+        ids = self._scene.selected_type_ids()
+        if ids and event.key() in (
             Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Up, Qt.Key.Key_Down,
         ):
-            item = self._scene.items_by_block[type_id]
-            anchor = item.data(0)
-            base_x, base_y = anchor if anchor is not None else (item.pos().x(), item.pos().y())
             dx = -step if event.key() == Qt.Key.Key_Left else (step if event.key() == Qt.Key.Key_Right else 0)
             dy = -step if event.key() == Qt.Key.Key_Up else (step if event.key() == Qt.Key.Key_Down else 0)
+            moves: List[Tuple[int, int, int]] = []
+            for type_id in ids:
+                item = self._scene.items_by_block.get(type_id)
+                if item is None or not (item.flags() & QGraphicsItem.GraphicsItemFlag.ItemIsMovable):
+                    continue
+                anchor = item.data(0)
+                base_x, base_y = anchor if anchor is not None else (item.pos().x(), item.pos().y())
+                moves.append((type_id, int(base_x + dx), int(base_y + dy)))
             # Nothing touches `item` after this point - safe even though
             # the emit below can trigger a synchronous scene rebuild.
-            self.block_moved.emit(type_id, int(base_x + dx), int(base_y + dy))
+            if moves:
+                self.blocks_moved.emit(moves)
             event.accept()
             return
         super().keyPressEvent(event)

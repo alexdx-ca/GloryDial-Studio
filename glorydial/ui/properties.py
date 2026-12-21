@@ -167,13 +167,17 @@ class ToggleSwitch(QAbstractButton):
 
 class PropertiesPanel(QWidget):
     property_changed = pyqtSignal(int, str, object)  # type_id, field name, value
+    properties_changed = pyqtSignal(list, str, object)  # list[int], field name, value
     text_config_changed = pyqtSignal(int, object)  # type_id, TextLayerConfig
+    text_field_changed = pyqtSignal(list, str, object)  # list[int], field name, value
     folder_fonts_refresh_requested = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._type_id: Optional[int] = None
         self._block: Optional[Block] = None
+        self._blocks: List[Block] = []
+        self._type_ids: List[int] = []
         self._text_color: str = "#FFFFFF"
         self._bg_color: Optional[str] = None
         self._last_font_source: str = "system"
@@ -210,9 +214,7 @@ class PropertiesPanel(QWidget):
         appearance_box = QGroupBox("Appearance")
         form2 = QFormLayout(appearance_box)
         self.black_transparent_check = QCheckBox("Black is transparent")
-        self.black_transparent_check.stateChanged.connect(
-            lambda v: self._emit("black_is_transparent", bool(v))
-        )
+        self.black_transparent_check.stateChanged.connect(self._on_black_transparent_changed)
         form2.addRow(self.black_transparent_check)
 
         self.bg_color_label = QLabel("Background color")
@@ -264,7 +266,7 @@ class PropertiesPanel(QWidget):
         self.text_box = QGroupBox("Font / Text layer")
         form5 = QFormLayout(self.text_box)
         self.text_enabled_check = QCheckBox("Use font rendering")
-        self.text_enabled_check.stateChanged.connect(self._on_text_config_changed)
+        self.text_enabled_check.stateChanged.connect(self._on_text_enabled_changed)
         form5.addRow(self.text_enabled_check)
 
         source_row = QWidget()
@@ -290,7 +292,7 @@ class PropertiesPanel(QWidget):
 
         self.text_font_combo = QFontComboBox()
         self.text_font_combo.setItemDelegate(FontPreviewDelegate(is_system_combo=True, parent=self.text_font_combo))
-        self.text_font_combo.currentFontChanged.connect(self._on_text_config_changed)
+        self.text_font_combo.currentFontChanged.connect(self._on_text_font_changed)
         font_container_layout.addWidget(self.text_font_combo)
 
         self.text_folder_font_row = QWidget()
@@ -300,7 +302,7 @@ class PropertiesPanel(QWidget):
         self.text_folder_font_combo = QComboBox()
         self.text_folder_font_combo.setObjectName("FolderFontCombo")
         self.text_folder_font_combo.setItemDelegate(FontPreviewDelegate(is_system_combo=False, parent=self.text_folder_font_combo))
-        self.text_folder_font_combo.currentIndexChanged.connect(self._on_text_config_changed)
+        self.text_folder_font_combo.currentIndexChanged.connect(self._on_text_folder_font_changed)
         self.text_folder_refresh_btn = QPushButton("↻")
         self.text_folder_refresh_btn.setFixedWidth(28)
         self.text_folder_refresh_btn.setToolTip("Rescan current .bin folder for fonts")
@@ -315,7 +317,7 @@ class PropertiesPanel(QWidget):
         self.text_size_spin = QSpinBox()
         self.text_size_spin.setRange(1, 500)
         self.text_size_spin.setSuffix(" px")
-        self.text_size_spin.valueChanged.connect(self._on_text_config_changed)
+        self.text_size_spin.valueChanged.connect(self._on_text_size_changed)
         form5.addRow("Font size", self.text_size_spin)
 
         self.text_color_btn = QPushButton("#FFFFFF")
@@ -325,23 +327,23 @@ class PropertiesPanel(QWidget):
         self.text_antialias_check = QCheckBox("Anti-aliasing")
         self.text_antialias_check.setObjectName("TextAntialiasCheck")
         self.text_antialias_check.setChecked(True)
-        self.text_antialias_check.stateChanged.connect(self._on_text_config_changed)
+        self.text_antialias_check.stateChanged.connect(self._on_text_antialias_changed)
         form5.addRow(self.text_antialias_check)
 
         self.text_auto_size_check = QCheckBox("Auto size (pad to largest)")
-        self.text_auto_size_check.stateChanged.connect(self._on_text_config_changed)
+        self.text_auto_size_check.stateChanged.connect(self._on_text_auto_size_changed)
         form5.addRow(self.text_auto_size_check)
 
         self.text_width_spin = QSpinBox()
         self.text_width_spin.setRange(1, 2000)
         self.text_width_spin.setSuffix(" px")
-        self.text_width_spin.valueChanged.connect(self._on_text_config_changed)
+        self.text_width_spin.valueChanged.connect(self._on_text_width_changed)
         form5.addRow("Width", self.text_width_spin)
 
         self.text_height_spin = QSpinBox()
         self.text_height_spin.setRange(1, 2000)
         self.text_height_spin.setSuffix(" px")
-        self.text_height_spin.valueChanged.connect(self._on_text_config_changed)
+        self.text_height_spin.valueChanged.connect(self._on_text_height_changed)
         form5.addRow("Height", self.text_height_spin)
 
         layout.addWidget(self.text_box)
@@ -357,12 +359,21 @@ class PropertiesPanel(QWidget):
         return s
 
     def _emit(self, field: str, value) -> None:
-        if self._updating or self._type_id is None:
+        if self._updating or not self._type_ids:
             return
-        self.property_changed.emit(self._type_id, field, value)
+        if len(self._type_ids) == 1:
+            self.property_changed.emit(self._type_ids[0], field, value)
+        else:
+            self.properties_changed.emit(list(self._type_ids), field, value)
+
+    def _on_black_transparent_changed(self, state: int) -> None:
+        if self._updating or not self._type_ids or state == Qt.CheckState.PartiallyChecked.value:
+            return
+        self.black_transparent_check.setTristate(False)
+        self._emit("black_is_transparent", state == Qt.CheckState.Checked.value)
 
     def _on_spin_changed(self, _value: int) -> None:
-        if self._updating or self._type_id is None:
+        if self._updating or not self._type_ids:
             return
         sender = self.sender()
         mapping = {
@@ -376,7 +387,7 @@ class PropertiesPanel(QWidget):
         }
         field = mapping.get(sender)
         if field:
-            self.property_changed.emit(self._type_id, field, sender.value())
+            self._emit(field, sender.value())
 
     def _on_pick_bg_color(self) -> None:
         if self._type_id is None:
@@ -407,15 +418,92 @@ class PropertiesPanel(QWidget):
             self.bg_color_btn.setStyleSheet("")
             self.bg_color_clear_btn.setEnabled(False)
 
+    def _text_capable_ids(self) -> List[int]:
+        return [
+            b.type_id
+            for b in self._blocks
+            if supports_text_rendering(b.name) or b.text_config is not None
+        ]
+
+    def _emit_text_field_or_full(self, field: str, value) -> None:
+        if self._updating or not self._blocks:
+            return
+        if len(self._blocks) == 1:
+            self._on_text_config_changed()
+            return
+        ids = self._text_capable_ids()
+        if ids:
+            self.text_field_changed.emit(ids, field, value)
+
     def _on_pick_text_color(self) -> None:
-        if self._type_id is None:
+        if not self._type_ids:
             return
         initial = QColor(self._text_color)
         color = QColorDialog.getColor(initial, self, "Select text color")
         if color.isValid():
             self._text_color = color.name().upper()
+            self._last_text_color = self._text_color
             self._update_color_button()
+            self._emit_text_field_or_full("color", self._text_color)
+
+    def _on_text_enabled_changed(self, state: int) -> None:
+        if self._updating or not self._blocks or state == Qt.CheckState.PartiallyChecked.value:
+            return
+        self.text_enabled_check.setTristate(False)
+        self._update_text_controls_enabled()
+        self._emit_text_field_or_full("enabled", state == Qt.CheckState.Checked.value)
+
+    def _on_text_font_changed(self, font: QFont) -> None:
+        if self._updating or not self._blocks:
+            return
+        self._last_font_source = "system"
+        self._last_font_family = font.family()
+        self._last_font_file = ""
+        self._emit_text_field_or_full("font_system", font.family())
+
+    def _on_text_folder_font_changed(self, _index: int) -> None:
+        if self._updating or not self._blocks:
+            return
+        data = self.text_folder_font_combo.currentData()
+        if data is not None:
+            font_family, font_file = data
+            self._last_font_source = "folder"
+            self._last_font_family = font_family
+            self._last_font_file = font_file
+            self._emit_text_field_or_full("font_folder", (font_family, font_file))
+        elif len(self._blocks) == 1:
             self._on_text_config_changed()
+
+    def _on_text_size_changed(self, value: int) -> None:
+        if self._updating or not self._blocks:
+            return
+        self._last_font_size = value
+        self._emit_text_field_or_full("font_size", value)
+
+    def _on_text_antialias_changed(self, state: int) -> None:
+        if self._updating or not self._blocks or state == Qt.CheckState.PartiallyChecked.value:
+            return
+        self.text_antialias_check.setTristate(False)
+        checked = state == Qt.CheckState.Checked.value
+        self._last_text_antialias = checked
+        self._emit_text_field_or_full("antialias", checked)
+
+    def _on_text_auto_size_changed(self, state: int) -> None:
+        if self._updating or not self._blocks or state == Qt.CheckState.PartiallyChecked.value:
+            return
+        self.text_auto_size_check.setTristate(False)
+        self._update_text_controls_enabled()
+        self._emit_text_field_or_full("auto_size", state == Qt.CheckState.Checked.value)
+
+    def _on_text_width_changed(self, value: int) -> None:
+        if self._updating or not self._blocks:
+            return
+        self._emit_text_field_or_full("width", value)
+
+    def _on_text_height_changed(self, value: int) -> None:
+        if self._updating or not self._blocks:
+            return
+        self._emit_text_field_or_full("height", value)
 
     def _update_color_button(self) -> None:
         self.text_color_btn.setText(self._text_color)
@@ -465,11 +553,24 @@ class PropertiesPanel(QWidget):
 
     def _on_font_source_toggled(self, _checked: bool) -> None:
         self._update_text_controls_enabled()
-        self._on_text_config_changed()
+        if self._updating or not self._blocks:
+            return
+        if len(self._blocks) == 1:
+            self._on_text_config_changed()
+            return
+        use_folder = self.text_source_switch.isChecked()
+        if use_folder:
+            data = self.text_folder_font_combo.currentData()
+            if data is not None:
+                self._emit_text_field_or_full("font_folder", (data[0], data[1]))
+            else:
+                self._emit_text_field_or_full("font_source", "folder")
+        else:
+            self._emit_text_field_or_full("font_system", self.text_font_combo.currentFont().family())
 
     def _update_text_controls_enabled(self) -> None:
-        enabled = self.text_enabled_check.isChecked()
-        auto_size = self.text_auto_size_check.isChecked()
+        enabled = self.text_enabled_check.checkState() != Qt.CheckState.Unchecked
+        auto_size = self.text_auto_size_check.checkState() == Qt.CheckState.Checked
         use_folder = self.text_source_switch.isChecked()
 
         self.text_font_combo.setVisible(not use_folder)
@@ -553,10 +654,31 @@ class PropertiesPanel(QWidget):
         self.text_config_changed.emit(self._type_id, cfg)
 
     def show_block(self, block: Optional[Block]) -> None:
+        self.show_blocks([block] if block is not None else [])
+
+    def _set_tristate_check(self, check: QCheckBox, values: List[bool]) -> None:
+        unique = set(values)
+        if len(unique) == 1:
+            check.setTristate(False)
+            check.setChecked(next(iter(unique)))
+        else:
+            check.setTristate(True)
+            check.setCheckState(Qt.CheckState.PartiallyChecked)
+
+    def _set_spin_mixed(self, spin: QSpinBox, values: List[int]) -> None:
+        spin.setValue(values[0])
+        if len(set(values)) > 1:
+            spin.setToolTip("Mixed values across selected blocks — editing applies to all")
+        else:
+            spin.setToolTip("")
+
+    def show_blocks(self, blocks: List[Block]) -> None:
         self._updating = True
         try:
-            self._block = block
-            if block is None:
+            self._blocks = list(blocks)
+            self._type_ids = [b.type_id for b in blocks]
+            if not blocks:
+                self._block = None
                 self._type_id = None
                 self._bg_color = None
                 self.title.setText("No block selected")
@@ -566,73 +688,153 @@ class PropertiesPanel(QWidget):
                 self.text_box.setVisible(False)
                 self.setEnabled(False)
                 return
+
+            if len(blocks) == 1:
+                block = blocks[0]
+                self._block = block
+                self._type_id = block.type_id
+                self.setEnabled(True)
+                self.title.setText(block.name)
+                self.subtitle.setText(
+                    f"Type ID {block.type_id} · {block.images_count} frame(s) · "
+                    f"{block.width}x{block.height}"
+                )
+                self._set_spin_mixed(self.x_spin, [block.x])
+                self._set_spin_mixed(self.y_spin, [block.y])
+                self._set_spin_mixed(self.anim_spin, [block.animation_speed])
+                self._set_tristate_check(self.black_transparent_check, [block.black_is_transparent])
+                show_bg_color = (
+                    block.type_id == block_schema.BACKGROUND_ID and not block.frames
+                )
+                self.bg_color_label.setVisible(show_bg_color)
+                self.bg_color_row.setVisible(show_bg_color)
+                if show_bg_color:
+                    self._bg_color = block.background_color
+                    self._update_bg_color_button()
+                self.arrow_box.setVisible(block.is_hand)
+                if block.is_hand:
+                    self._set_spin_mixed(self.arrow_full_spin, [block.arrow_full_length])
+                    self._set_spin_mixed(self.arrow_center_spin, [block.arrow_length_to_center])
+                    self._set_spin_mixed(self.arrow_width_spin, [block.arrow_width])
+
+                is_compound = block_schema.compound_digit_count(block.name) is not None
+                self.digit_box.setVisible(is_compound)
+                if is_compound:
+                    self._set_spin_mixed(self.digit_offset_spin, [block.digit_glyph_offset])
+
+                can_text = supports_text_rendering(block.name) or block.text_config is not None
+                self.text_box.setVisible(can_text)
+                if can_text:
+                    cfg = block.text_config
+                    if cfg is None:
+                        self._set_tristate_check(self.text_enabled_check, [False])
+                        use_folder = self._last_font_source == "folder"
+                        self.text_source_switch.setChecked(use_folder)
+                        if use_folder:
+                            self._select_folder_font(self._last_font_file, self._last_font_family)
+                        else:
+                            self.text_font_combo.setCurrentFont(QFont(self._last_font_family))
+                        self._set_spin_mixed(self.text_size_spin, [max(1, self._last_font_size)])
+                        self._text_color = self._last_text_color
+                        self._set_tristate_check(self.text_antialias_check, [self._last_text_antialias])
+                        self._set_tristate_check(self.text_auto_size_check, [True])
+                        self._set_spin_mixed(self.text_width_spin, [max(1, block.width or 40)])
+                        self._set_spin_mixed(self.text_height_spin, [max(1, block.height or 40)])
+                    else:
+                        self._set_tristate_check(self.text_enabled_check, [cfg.enabled])
+                        use_folder = cfg.font_source == "folder"
+                        self.text_source_switch.setChecked(use_folder)
+                        if use_folder:
+                            self._select_folder_font(cfg.font_file, cfg.font_family)
+                        else:
+                            self.text_font_combo.setCurrentFont(QFont(cfg.font_family))
+                        self._set_spin_mixed(self.text_size_spin, [max(1, cfg.font_size)])
+                        self._text_color = cfg.color or "#FFFFFF"
+                        self._set_tristate_check(self.text_antialias_check, [cfg.antialias])
+                        self._set_tristate_check(self.text_auto_size_check, [cfg.auto_size])
+                        if cfg.auto_size:
+                            self._set_spin_mixed(self.text_width_spin, [max(1, block.width or cfg.width or 40)])
+                            self._set_spin_mixed(self.text_height_spin, [max(1, block.height or cfg.height or 40)])
+                        else:
+                            self._set_spin_mixed(self.text_width_spin, [max(1, cfg.width or block.width or 40)])
+                            self._set_spin_mixed(self.text_height_spin, [max(1, cfg.height or block.height or 40)])
+                    self._update_color_button()
+                    self._update_text_controls_enabled()
+                return
+
+            # Multi-block selection
+            self._block = blocks[0]
+            self._type_id = blocks[0].type_id
             self.setEnabled(True)
-            self._type_id = block.type_id
-            self.title.setText(block.name)
-            self.subtitle.setText(
-                f"Type ID {block.type_id} · {block.images_count} frame(s) · "
-                f"{block.width}x{block.height}"
-            )
-            self.x_spin.setValue(block.x)
-            self.y_spin.setValue(block.y)
-            self.anim_spin.setValue(block.animation_speed)
-            self.black_transparent_check.setChecked(block.black_is_transparent)
-            show_bg_color = (
-                block.type_id == block_schema.BACKGROUND_ID and not block.frames
-            )
-            self.bg_color_label.setVisible(show_bg_color)
-            self.bg_color_row.setVisible(show_bg_color)
-            if show_bg_color:
-                self._bg_color = block.background_color
-                self._update_bg_color_button()
-            self.arrow_box.setVisible(block.is_hand)
-            if block.is_hand:
-                self.arrow_full_spin.setValue(block.arrow_full_length)
-                self.arrow_center_spin.setValue(block.arrow_length_to_center)
-                self.arrow_width_spin.setValue(block.arrow_width)
+            self.title.setText(f"{len(blocks)} blocks selected")
+            names = ", ".join(b.name for b in blocks[:4])
+            if len(blocks) > 4:
+                names += f" +{len(blocks) - 4} more"
+            self.subtitle.setText(names)
 
-            is_compound = block_schema.compound_digit_count(block.name) is not None
-            self.digit_box.setVisible(is_compound)
-            if is_compound:
-                self.digit_offset_spin.setValue(block.digit_glyph_offset)
+            self._set_spin_mixed(self.x_spin, [b.x for b in blocks])
+            self._set_spin_mixed(self.y_spin, [b.y for b in blocks])
+            self._set_spin_mixed(self.anim_spin, [b.animation_speed for b in blocks])
+            self._set_tristate_check(self.black_transparent_check, [b.black_is_transparent for b in blocks])
 
-            can_text = supports_text_rendering(block.name) or block.text_config is not None
-            self.text_box.setVisible(can_text)
-            if can_text:
-                cfg = block.text_config
-                if cfg is None:
-                    self.text_enabled_check.setChecked(False)
-                    use_folder = self._last_font_source == "folder"
-                    self.text_source_switch.setChecked(use_folder)
-                    if use_folder:
-                        self._select_folder_font(self._last_font_file, self._last_font_family)
-                    else:
-                        self.text_font_combo.setCurrentFont(QFont(self._last_font_family))
-                    self.text_size_spin.setValue(max(1, self._last_font_size))
-                    self._text_color = self._last_text_color
-                    self.text_antialias_check.setChecked(self._last_text_antialias)
-                    self.text_auto_size_check.setChecked(True)
-                    self.text_width_spin.setValue(max(1, block.width or 40))
-                    self.text_height_spin.setValue(max(1, block.height or 40))
+            self.bg_color_label.setVisible(False)
+            self.bg_color_row.setVisible(False)
+
+            all_hands = all(b.is_hand for b in blocks)
+            self.arrow_box.setVisible(all_hands)
+            if all_hands:
+                self._set_spin_mixed(self.arrow_full_spin, [b.arrow_full_length for b in blocks])
+                self._set_spin_mixed(self.arrow_center_spin, [b.arrow_length_to_center for b in blocks])
+                self._set_spin_mixed(self.arrow_width_spin, [b.arrow_width for b in blocks])
+
+            all_compound = all(block_schema.compound_digit_count(b.name) is not None for b in blocks)
+            self.digit_box.setVisible(all_compound)
+            if all_compound:
+                self._set_spin_mixed(self.digit_offset_spin, [b.digit_glyph_offset for b in blocks])
+
+            text_blocks = [b for b in blocks if supports_text_rendering(b.name) or b.text_config is not None]
+            self.text_box.setVisible(bool(text_blocks))
+            if text_blocks:
+                enabled_vals = [bool(b.text_config and b.text_config.enabled) for b in text_blocks]
+                self._set_tristate_check(self.text_enabled_check, enabled_vals)
+
+                cfgs = [b.text_config for b in text_blocks if b.text_config is not None]
+                first_cfg = cfgs[0] if cfgs else None
+                use_folder = (first_cfg.font_source == "folder") if first_cfg else (self._last_font_source == "folder")
+                self.text_source_switch.setChecked(use_folder)
+                if use_folder:
+                    self._select_folder_font(
+                        first_cfg.font_file if first_cfg else self._last_font_file,
+                        first_cfg.font_family if first_cfg else self._last_font_family,
+                    )
                 else:
-                    self.text_enabled_check.setChecked(cfg.enabled)
-                    use_folder = cfg.font_source == "folder"
-                    self.text_source_switch.setChecked(use_folder)
-                    if use_folder:
-                        self._select_folder_font(cfg.font_file, cfg.font_family)
-                    else:
-                        self.text_font_combo.setCurrentFont(QFont(cfg.font_family))
-                    self.text_size_spin.setValue(max(1, cfg.font_size))
-                    self._text_color = cfg.color or "#FFFFFF"
-                    self.text_antialias_check.setChecked(cfg.antialias)
-                    self.text_auto_size_check.setChecked(cfg.auto_size)
-                    if cfg.auto_size:
-                        self.text_width_spin.setValue(max(1, block.width or cfg.width or 40))
-                        self.text_height_spin.setValue(max(1, block.height or cfg.height or 40))
-                    else:
-                        self.text_width_spin.setValue(max(1, cfg.width or block.width or 40))
-                        self.text_height_spin.setValue(max(1, cfg.height or block.height or 40))
+                    self.text_font_combo.setCurrentFont(
+                        QFont(first_cfg.font_family if first_cfg else self._last_font_family)
+                    )
+
+                sizes = [max(1, c.font_size) for c in cfgs] if cfgs else [max(1, self._last_font_size)]
+                self._set_spin_mixed(self.text_size_spin, sizes)
+
+                colors = [c.color or "#FFFFFF" for c in cfgs] if cfgs else [self._last_text_color]
+                self._text_color = colors[0]
                 self._update_color_button()
+
+                aa_vals = [c.antialias for c in cfgs] if cfgs else [self._last_text_antialias]
+                self._set_tristate_check(self.text_antialias_check, aa_vals)
+
+                auto_vals = [c.auto_size for c in cfgs] if cfgs else [True]
+                self._set_tristate_check(self.text_auto_size_check, auto_vals)
+
+                widths = [
+                    max(1, (b.width or (b.text_config.width if b.text_config else 0) or 40))
+                    for b in text_blocks
+                ]
+                heights = [
+                    max(1, (b.height or (b.text_config.height if b.text_config else 0) or 40))
+                    for b in text_blocks
+                ]
+                self._set_spin_mixed(self.text_width_spin, widths)
+                self._set_spin_mixed(self.text_height_spin, heights)
                 self._update_text_controls_enabled()
         finally:
             self._updating = False
