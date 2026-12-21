@@ -134,20 +134,19 @@ class _LineEncoder:
         pixel_counts.append(count_clone)
         data.append(current_element)
 
-        count = 0
-        all_size_byte = 0
+        byte_pos = 0
         for i in range(len(data)):
-            self.temp.append(pixel_counts[i] & 0xFF)
-            self.temp.append(data[i] & 0xFF)
-            pixel_count = pixel_counts[i] & 0xFF
-            size_current_byte = pixel_count * 2 * (data[i] & 0xFF)
-            all_size_byte += size_current_byte
-            count = size_current_byte // pixel_count - 2 + count
-            for j in range(pixel_count * 2):
-                idx = count + j
-                self.temp.append(buff_line[idx] if 0 <= idx < len(buff_line) else 0)
-            count = 0
-            count += all_size_byte
+            repeat = data[i] & 0xFF
+            remaining = pixel_counts[i]
+            while remaining > 0:
+                chunk = min(remaining, 255)
+                self.temp.append(chunk)
+                self.temp.append(repeat)
+                for _ in range(chunk):
+                    self.temp.append(buff_line[byte_pos] if byte_pos < len(buff_line) else 0)
+                    self.temp.append(buff_line[byte_pos + 1] if byte_pos + 1 < len(buff_line) else 0)
+                    byte_pos += repeat * 2
+                remaining -= chunk
 
 
 def compress(raw_rgb565: bytes, width: int) -> bytes:
