@@ -28,6 +28,23 @@ GloryDial Studio is designed to provide a more capable and user-friendly alterna
 
 ---
 
+## Editor Behavior & Shortcuts
+
+* **Undo / Redo:** Full `QUndoStack` support via the **Edit** menu (`Undo` / `Redo`) covering block moves (merging rapid nudges), property edits, visibility toggles, block additions/deletions, and frame replacements.
+* **Unsaved-changes tracking:** Window title shows the active filename and dirty marker (`GloryDial Studio — <filename|Untitled>[*]`), with discard confirmation on **New**, **Open**, drag-and-drop open, and window close.
+* **Canvas zoom & pan:** Use **View → Zoom In / Zoom Out / Actual Size (100%) / Fit Canvas (`Ctrl+1`)**, `Ctrl+Wheel` zoom anchored under the mouse, and middle-mouse drag panning over a checkerboard transparency background.
+* **Selection sync & frame duplication:** Selecting a layer in **Layers** syncs the selection on the canvas (and vice versa), and duplicating frames from another block prompts for a source block and is undoable.
+* **Drag-and-drop import:** Drop `.bin` files onto the main window to open them, or drop images (`.png`, `.bmp`, `.jpg`, `.jpeg`, `.gif`) onto the **Frames** panel to import frames.
+* **Layers panel:** Press `Delete` to remove the selected block immediately (no right-click or confirmation dialog required). Right-click → **Delete block** also deletes immediately.
+* **Frames panel:** Press `Delete` to remove the selected frame. Buttons are automatically enabled/disabled based on whether a block or frame is selected, and all five buttons include tooltips.
+* **Simulation panel:** The **Battery** slider displays a live percentage readout next to the slider.
+* **Toolbar shortcuts & tooltips:** Toolbar actions (**New**, **Open**, **Save**, **Add Block**, **Devices**) include tooltips and keyboard shortcuts.
+* **Dock toggles & layout persistence:** Toggle any dock panel (**Layers**, **Properties**, **Simulation**, **Frames**) from the **View** menu. Window geometry, dock/toolbar state, and last open directory are saved across sessions.
+* **Stable dock panels:** All dock panels (**Layers**, **Properties**, **Simulation**, and **Frames**) are wrapped in scrollable containers (`QScrollArea`) so switching between blocks does not resize the main preview canvas.
+* **Device Manager:** Selecting a device in **Device → Device Manager...** and clicking **OK** applies its name and screen dimensions (`width` × `height`) to the current project and refreshes the canvas.
+
+---
+
 ## Project Goals
 
 GloryDial Studio was created to make working with proprietary smart-watch face formats easier.

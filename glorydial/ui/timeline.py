@@ -6,7 +6,7 @@ from __future__ import annotations
 from typing import Optional
 
 from PyQt6.QtCore import QSize, Qt, pyqtSignal
-from PyQt6.QtGui import QIcon, QImage, QPixmap
+from PyQt6.QtGui import QIcon, QImage, QKeySequence, QPixmap, QShortcut
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QFileDialog,
@@ -40,6 +40,7 @@ class TimelinePanel(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._block: Optional[Block] = None
+        self.setAcceptDrops(True)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(6, 6, 6, 6)
 
@@ -52,29 +53,47 @@ class TimelinePanel(QWidget):
         self.list.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
         self.list.itemSelectionChanged.connect(self._on_selection_changed)
         self.list.model().rowsMoved.connect(self._on_rows_moved)
+        self._delete_shortcut = QShortcut(QKeySequence(Qt.Key.Key_Delete), self.list)
+        self._delete_shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self._delete_shortcut.activated.connect(self._on_delete)
         layout.addWidget(self.list, 1)
 
         btns = QHBoxLayout()
-        for label, handler in [
-            ("Import...", self._on_import),
-            ("Replace...", self._on_replace),
-            ("Duplicate", self._on_duplicate),
-            ("Delete", self._on_delete),
-            ("Export...", self._on_export),
-        ]:
-            b = QPushButton(label)
-            b.clicked.connect(handler)
+        self.import_btn = self._make_button("Import...", "Import image as a new frame", self._on_import)
+        self.replace_btn = self._make_button("Replace...", "Replace selected frame with an image", self._on_replace)
+        self.duplicate_btn = self._make_button("Duplicate", "Duplicate selected frame", self._on_duplicate)
+        self.delete_btn = self._make_button("Delete", "Delete selected frame (Delete)", self._on_delete)
+        self.export_btn = self._make_button("Export...", "Export selected frame as PNG", self._on_export)
+        for b in (self.import_btn, self.replace_btn, self.duplicate_btn, self.delete_btn, self.export_btn):
             btns.addWidget(b)
         layout.addLayout(btns)
+        self._update_buttons()
+
+    def _make_button(self, label: str, tooltip: str, handler) -> QPushButton:
+        b = QPushButton(label)
+        b.setToolTip(tooltip)
+        b.clicked.connect(handler)
+        return b
+
+    def _update_buttons(self) -> None:
+        has_block = self._block is not None
+        has_frame = has_block and self._current_index() is not None
+        self.import_btn.setEnabled(has_block)
+        self.replace_btn.setEnabled(has_frame)
+        self.duplicate_btn.setEnabled(has_frame)
+        self.delete_btn.setEnabled(has_frame)
+        self.export_btn.setEnabled(has_frame)
 
     def show_block(self, block: Optional[Block]) -> None:
         self._block = block
         self.list.clear()
         if block is None:
+            self._update_buttons()
             return
         for i, frame in enumerate(block.frames):
             item = QListWidgetItem(QIcon(_pil_to_icon(frame.image)), str(i))
             self.list.addItem(item)
+        self._update_buttons()
 
     def _current_index(self) -> Optional[int]:
         items = self.list.selectedItems()
@@ -83,6 +102,7 @@ class TimelinePanel(QWidget):
         return self.list.row(items[0])
 
     def _on_selection_changed(self) -> None:
+        self._update_buttons()
         idx = self._current_index()
         if idx is not None:
             self.frame_selected.emit(idx)
@@ -121,3 +141,29 @@ class TimelinePanel(QWidget):
         path, _ = QFileDialog.getSaveFileName(self, "Export frame image", f"frame_{idx}.png", "PNG (*.png)")
         if path:
             self.export_requested.emit(idx, path)
+
+    def _dropped_image_paths(self, event) -> list[str]:
+        exts = {".png", ".bmp", ".jpg", ".jpeg", ".gif"}
+        paths = []
+        if event.mimeData().hasUrls():
+            for url in event.mimeData().urls():
+                if url.isLocalFile():
+                    local = url.toLocalFile()
+                    if any(local.lower().endswith(ext) for ext in exts):
+                        paths.append(local)
+        return paths
+
+    def dragEnterEvent(self, event) -> None:
+        if self._dropped_image_paths(event):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dropEvent(self, event) -> None:
+        paths = self._dropped_image_paths(event)
+        if not paths:
+            event.ignore()
+            return
+        for path in paths:
+            self.import_requested.emit(path)
+        event.acceptProposedAction()

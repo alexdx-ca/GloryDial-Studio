@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Optional
 
 from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtGui import QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QHBoxLayout,
@@ -45,6 +46,9 @@ class LayersPanel(QWidget):
         self.tree.itemChanged.connect(self._on_item_changed)
         self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self._on_context_menu)
+        self._delete_shortcut = QShortcut(QKeySequence(Qt.Key.Key_Delete), self.tree)
+        self._delete_shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self._delete_shortcut.activated.connect(self._on_delete_shortcut)
         layout.addWidget(self.tree)
 
         btn_row = QHBoxLayout()
@@ -83,6 +87,13 @@ class LayersPanel(QWidget):
             return
         type_id = item.data(0, Qt.ItemDataRole.UserRole)
         self.visibility_toggled.emit(type_id, item.checkState(COL_VISIBLE) == Qt.CheckState.Checked)
+
+    def _on_delete_shortcut(self) -> None:
+        items = self.tree.selectedItems()
+        if not items:
+            return
+        type_id = items[0].data(0, Qt.ItemDataRole.UserRole)
+        self.delete_requested.emit(type_id)
 
     def _on_context_menu(self, pos) -> None:
         item = self.tree.itemAt(pos)

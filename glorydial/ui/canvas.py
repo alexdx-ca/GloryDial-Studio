@@ -146,8 +146,16 @@ class WatchCanvasScene(QGraphicsScene):
         return composite
 
     def _draw_checker(self, w: int, h: int, size: int = 12) -> None:
+        tile = QPixmap(size * 2, size * 2)
+        tile.fill(QColor(30, 31, 36))
+        painter = QPainter(tile)
+        light = QColor(46, 48, 56)
+        painter.fillRect(0, 0, size, size, light)
+        painter.fillRect(size, size, size, size, light)
+        painter.end()
+
         rect = QGraphicsRectItem(0, 0, w, h)
-        rect.setBrush(QBrush(QColor(30, 31, 36)))
+        rect.setBrush(QBrush(tile))
         rect.setPen(QPen(Qt.PenStyle.NoPen))
         rect.setZValue(-100)
         self.addItem(rect)
@@ -177,26 +185,81 @@ class WatchCanvasView(QGraphicsView):
         self.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         self.setBackgroundBrush(QBrush(QColor(24, 25, 29)))
         self.setDragMode(QGraphicsView.DragMode.NoDrag)
+        self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
+        self.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorViewCenter)
         self._drag_start_positions: Dict[int, QPointF] = {}
+        self._fit_mode: bool = True
+        self._zoom_factor: float = 1.0
+        self._panning: bool = False
+        self._suppress_selection_signal: bool = False
         self.scene().selectionChanged.connect(self._on_selection_changed)
 
     def load_project(self, project: Project, sim: SimState) -> None:
         self._scene.sync_from_project(project, sim)
-        self.fit_to_view()
+        if self._fit_mode:
+            self.fit_to_view()
 
     def fit_to_view(self) -> None:
+        self._fit_mode = True
+        self._zoom_factor = 1.0
         self.fitInView(self._scene.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
+
+    def zoom_in(self) -> None:
+        self._apply_zoom(1.25)
+
+    def zoom_out(self) -> None:
+        self._apply_zoom(0.8)
+
+    def reset_zoom(self) -> None:
+        self._fit_mode = False
+        self._zoom_factor = 1.0
+        self.resetTransform()
+
+    def _apply_zoom(self, factor: float) -> None:
+        new_zoom = max(0.1, min(16.0, self._zoom_factor * factor))
+        if self._fit_mode:
+            self._fit_mode = False
+        ratio = new_zoom / self._zoom_factor if self._zoom_factor else factor
+        self._zoom_factor = new_zoom
+        self.scale(ratio, ratio)
+
+    def select_block(self, type_id: Optional[int]) -> None:
+        self._suppress_selection_signal = True
+        try:
+            self._scene.clearSelection()
+            if type_id is not None:
+                item = self._scene.items_by_block.get(type_id)
+                if item is not None:
+                    item.setSelected(True)
+        finally:
+            self._suppress_selection_signal = False
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self.fit_to_view()
+        if self._fit_mode:
+            self.fit_to_view()
+
+    def wheelEvent(self, event):
+        if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            if event.angleDelta().y() > 0:
+                self.zoom_in()
+            elif event.angleDelta().y() < 0:
+                self.zoom_out()
+            event.accept()
+            return
+        super().wheelEvent(event)
 
     def _on_selection_changed(self) -> None:
-        if self._scene.rebuilding:
+        if self._scene.rebuilding or self._suppress_selection_signal:
             return
         self.block_selected.emit(self._scene.selected_type_id())
 
     def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.MiddleButton:
+            self._panning = True
+            self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
+            super().mousePressEvent(event)
+            return
         super().mousePressEvent(event)
         try:
             for item in self._scene.items_by_block.values():
@@ -206,6 +269,11 @@ class WatchCanvasView(QGraphicsView):
             self._drag_start_positions.clear()
 
     def mouseReleaseEvent(self, event):
+        if self._panning and event.button() == Qt.MouseButton.MiddleButton:
+            super().mouseReleaseEvent(event)
+            self._panning = False
+            self.setDragMode(QGraphicsView.DragMode.NoDrag)
+            return
         super().mouseReleaseEvent(event)
         # IMPORTANT: read every needed value from each QGraphicsItem into
         # plain Python values FIRST, and only emit block_moved afterward.
