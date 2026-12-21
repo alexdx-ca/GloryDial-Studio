@@ -251,9 +251,10 @@ def resolve_display_frame_indices(block: Block, sim: SimState) -> List[int]:
     for why that offset exists and is not always 0."""
     if block.images_count == 0:
         return [0]
-    if not sim.is_live and block.type_id in sim.frame_overrides:
-        return [_clamp_index(int(sim.frame_overrides[block.type_id]), block.images_count)]
     n = block_schema.compound_digit_count(block.name)
+    if not sim.is_live and block.type_id in sim.frame_overrides:
+        idx = _clamp_index(int(sim.frame_overrides[block.type_id]), block.images_count)
+        return [idx] * (n if n is not None else 1)
     if n is None:
         return [resolve_frame_index(block, sim)]
     resolver = _COMPOUND_VALUE_RESOLVERS.get(block.name)

@@ -177,10 +177,10 @@ class TimelinePanel(QWidget):
         self.list.frames_reordered.connect(self._on_frames_reordered)
         self.list.files_dropped.connect(self._on_files_dropped)
         self._delete_shortcut = QShortcut(QKeySequence(Qt.Key.Key_Delete), self.list)
-        self._delete_shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self._delete_shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
         self._delete_shortcut.activated.connect(self._on_delete)
         self._select_all_shortcut = QShortcut(QKeySequence.StandardKey.SelectAll, self.list)
-        self._select_all_shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self._select_all_shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
         self._select_all_shortcut.activated.connect(self.list.selectAll)
         layout.addWidget(self.list, 1)
 
@@ -296,8 +296,7 @@ class TimelinePanel(QWidget):
     def _on_selection_changed(self) -> None:
         self._update_buttons()
         idx = self._current_index()
-        if idx is not None:
-            self.frame_selected.emit(idx)
+        self.frame_selected.emit(idx if idx is not None else -1)
 
     def _on_frames_reordered(self, indices: List[int], target: int) -> None:
         self.reorder_requested.emit(indices, target)

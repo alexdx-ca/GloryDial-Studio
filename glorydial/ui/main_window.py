@@ -206,13 +206,19 @@ class MainWindow(QMainWindow):
         toolbar.setObjectName("MainToolBar")
         toolbar.setMovable(False)
         self.addToolBar(toolbar)
-        self._add_toolbar_action(toolbar, "New", "Create a new watch face project (Ctrl+N)", self._on_new, QKeySequence.StandardKey.New)
-        self._add_toolbar_action(toolbar, "Open", "Open a .bin watch face file (Ctrl+O)", self._on_open, QKeySequence.StandardKey.Open)
-        self._add_toolbar_action(toolbar, "Save", "Save the current watch face (Ctrl+S)", self._on_save, QKeySequence.StandardKey.Save)
+        self._add_toolbar_action(toolbar, "New", "Create a new watch face project (Ctrl+N)", self._on_new)
+        self._add_toolbar_action(toolbar, "Open", "Open a .bin watch face file (Ctrl+O)", self._on_open)
+        self._add_toolbar_action(toolbar, "Save", "Save the current watch face (Ctrl+S)", self._on_save)
         toolbar.addSeparator()
         self._add_toolbar_action(toolbar, "Add Block", "Add a new block to the watch face", self._on_add_block)
         toolbar.addSeparator()
         self._add_toolbar_action(toolbar, "Devices", "Open the Device Manager", self._on_device_manager)
+        toolbar.addSeparator()
+        self.live_action = QAction("Live", self)
+        self.live_action.setCheckable(True)
+        self.live_action.setToolTip("Toggle live simulation preview")
+        self.live_action.toggled.connect(self.simulation_panel.live_check.setChecked)
+        toolbar.addAction(self.live_action)
 
     def _wrap_in_scroll_area(self, widget: QWidget) -> QScrollArea:
         scroll = QScrollArea(self)
@@ -322,7 +328,22 @@ class MainWindow(QMainWindow):
         single = blocks[0] if len(blocks) == 1 else None
         if self._layer_play_block_id is not None and (single is None or single.type_id != self._layer_play_block_id):
             self._stop_layer_preview()
+        overrides = self.simulation_panel.state.frame_overrides
+        if overrides:
+            keep_id = single.type_id if single is not None else None
+            stale = [tid for tid in overrides if tid != keep_id]
+            if stale:
+                for tid in stale:
+                    overrides.pop(tid, None)
+                # Defer scene rebuild so we never call scene.clear()
+                # synchronously inside QGraphicsScene.selectionChanged while
+                # QGraphicsItem::setSelected() is still on the C++ stack.
+                QTimer.singleShot(0, self._reload_canvas_preserving_selection)
         self.timeline_panel.show_block(single)
+
+    def _reload_canvas_preserving_selection(self) -> None:
+        self.canvas.load_project(self.project, self.simulation_panel.state)
+        self.canvas.select_blocks(self._selected_type_ids)
 
     # ---- selection sync ------------------------------------------------
     def _on_canvas_selected(self, type_ids) -> None:
@@ -552,9 +573,12 @@ class MainWindow(QMainWindow):
         block = self._current_block()
         if block is None or self.simulation_panel.state.is_live:
             return
-        if not (0 <= index < len(block.frames)):
+        if index < 0:
+            self.simulation_panel.state.frame_overrides.pop(block.type_id, None)
+        elif 0 <= index < len(block.frames):
+            self.simulation_panel.state.frame_overrides[block.type_id] = index
+        else:
             return
-        self.simulation_panel.state.frame_overrides[block.type_id] = index
         self.canvas.load_project(self.project, self.simulation_panel.state)
         self.canvas.select_blocks(self._selected_type_ids)
 
@@ -853,6 +877,10 @@ class MainWindow(QMainWindow):
     def _on_sim_changed(self, sim: SimState) -> None:
         if sim.is_live:
             self._stop_layer_preview()
+            sim.frame_overrides.clear()
+        self.live_action.blockSignals(True)
+        self.live_action.setChecked(sim.is_live)
+        self.live_action.blockSignals(False)
         self.timeline_panel.set_live_mode(sim.is_live)
         self._sync_bg_anim_timer()
         self.canvas.load_project(self.project, sim)
