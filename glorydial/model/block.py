@@ -47,6 +47,36 @@ class Frame:
 
 
 @dataclass
+class TextLayerConfig:
+    """Editor metadata for font-rendered non-graphic layers.
+
+    Stored in a sidecar .json file alongside the .bin; never written into
+    the .bin itself (the .bin always receives the rendered RGBA frames).
+    """
+
+    enabled: bool = False
+    font_family: str = "Sans Serif"
+    font_size: int = 32  # pixels
+    color: str = "#FFFFFF"
+    auto_size: bool = True
+    width: int = 0
+    height: int = 0
+    frame_texts: List[str] = field(default_factory=list)
+
+    def copy(self) -> "TextLayerConfig":
+        return TextLayerConfig(
+            enabled=self.enabled,
+            font_family=self.font_family,
+            font_size=self.font_size,
+            color=self.color,
+            auto_size=self.auto_size,
+            width=self.width,
+            height=self.height,
+            frame_texts=list(self.frame_texts),
+        )
+
+
+@dataclass
 class Block:
     """One block/layer of the watch face.
 
@@ -70,6 +100,7 @@ class Block:
     # Editor-only convenience state (never written to the .bin):
     visible: bool = True  # ClockFaceEdit's "isLookImage" show/hide toggle
     digit_glyph_offset: int = 0
+    text_config: Optional[TextLayerConfig] = None
     """Only meaningful for compound multi-digit blocks (see
     model.block_schema.compound_digit_count and
     rendering/simulation.py). Neither ReadBinFile.java nor

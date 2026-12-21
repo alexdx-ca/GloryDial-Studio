@@ -1,0 +1,83 @@
+"""Sidecar JSON persistence for editor-only metadata (font-rendered text layers)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any, Dict
+
+from ..model.block import Project, TextLayerConfig
+from ..rendering.text_frames import render_text_frames
+
+
+def sidecar_path(bin_path: str) -> Path:
+    return Path(bin_path).with_suffix(".json")
+
+
+def save_sidecar(project: Project, bin_path: str) -> Path:
+    """Save text-layer metadata to ``<stem>.json`` next to ``bin_path``."""
+    out_path = sidecar_path(bin_path)
+    text_layers: Dict[str, Dict[str, Any]] = {}
+    for type_id, block in project.blocks.items():
+        if block.text_config is None:
+            continue
+        cfg = block.text_config
+        text_layers[str(type_id)] = {
+            "enabled": cfg.enabled,
+            "font_family": cfg.font_family,
+            "font_size": cfg.font_size,
+            "color": cfg.color,
+            "auto_size": cfg.auto_size,
+            "width": cfg.width,
+            "height": cfg.height,
+            "frame_texts": list(cfg.frame_texts),
+        }
+
+    payload: Dict[str, Any] = {
+        "version": 1,
+        "text_layers": text_layers,
+    }
+    with open(out_path, "w", encoding="utf-8") as fh:
+        json.dump(payload, fh, indent=2, ensure_ascii=False)
+    return out_path
+
+
+def load_sidecar(project: Project, bin_path: str) -> bool:
+    """Load text-layer metadata from ``<stem>.json`` if it exists.
+
+    Returns True if a sidecar file was found and loaded.
+    """
+    in_path = sidecar_path(bin_path)
+    if not in_path.exists():
+        return False
+
+    with open(in_path, "r", encoding="utf-8") as fh:
+        payload = json.load(fh)
+
+    text_layers = payload.get("text_layers", {})
+    if not isinstance(text_layers, dict):
+        return False
+
+    for type_id_str, raw in text_layers.items():
+        try:
+            type_id = int(type_id_str)
+        except ValueError:
+            continue
+        block = project.blocks.get(type_id)
+        if block is None or not isinstance(raw, dict):
+            continue
+        cfg = TextLayerConfig(
+            enabled=bool(raw.get("enabled", False)),
+            font_family=str(raw.get("font_family", "Sans Serif")),
+            font_size=int(raw.get("font_size", 32)),
+            color=str(raw.get("color", "#FFFFFF")),
+            auto_size=bool(raw.get("auto_size", True)),
+            width=int(raw.get("width", 0)),
+            height=int(raw.get("height", 0)),
+            frame_texts=[str(t) for t in raw.get("frame_texts", [])],
+        )
+        block.text_config = cfg
+        if cfg.enabled and cfg.frame_texts:
+            block.frames = render_text_frames(cfg)
+
+    return True

@@ -8,26 +8,34 @@ from __future__ import annotations
 from typing import Optional
 
 from PyQt6.QtCore import pyqtSignal
+from PyQt6.QtGui import QColor, QFont
 from PyQt6.QtWidgets import (
     QCheckBox,
+    QColorDialog,
+    QFontComboBox,
     QFormLayout,
     QGroupBox,
     QLabel,
+    QPushButton,
     QSpinBox,
     QVBoxLayout,
     QWidget,
 )
 
-from ..model.block import Block
+from ..model.block import Block, TextLayerConfig
 from ..model import block_schema
+from ..rendering.text_frames import default_frame_texts, supports_text_rendering
 
 
 class PropertiesPanel(QWidget):
     property_changed = pyqtSignal(int, str, object)  # type_id, field name, value
+    text_config_changed = pyqtSignal(int, object)  # type_id, TextLayerConfig
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._type_id: Optional[int] = None
+        self._block: Optional[Block] = None
+        self._text_color: str = "#FFFFFF"
         self._updating = False
 
         layout = QVBoxLayout(self)
@@ -85,6 +93,45 @@ class PropertiesPanel(QWidget):
         form4.addRow(digit_hint)
         layout.addWidget(self.digit_box)
 
+        self.text_box = QGroupBox("Font / Text layer")
+        form5 = QFormLayout(self.text_box)
+        self.text_enabled_check = QCheckBox("Use font rendering")
+        self.text_enabled_check.stateChanged.connect(self._on_text_config_changed)
+        form5.addRow(self.text_enabled_check)
+
+        self.text_font_combo = QFontComboBox()
+        self.text_font_combo.currentFontChanged.connect(self._on_text_config_changed)
+        form5.addRow("Font", self.text_font_combo)
+
+        self.text_size_spin = QSpinBox()
+        self.text_size_spin.setRange(1, 500)
+        self.text_size_spin.setSuffix(" px")
+        self.text_size_spin.valueChanged.connect(self._on_text_config_changed)
+        form5.addRow("Font size", self.text_size_spin)
+
+        self.text_color_btn = QPushButton("#FFFFFF")
+        self.text_color_btn.clicked.connect(self._on_pick_text_color)
+        form5.addRow("Color", self.text_color_btn)
+
+        self.text_auto_size_check = QCheckBox("Auto size (pad to largest)")
+        self.text_auto_size_check.stateChanged.connect(self._on_text_config_changed)
+        form5.addRow(self.text_auto_size_check)
+
+        self.text_width_spin = QSpinBox()
+        self.text_width_spin.setRange(1, 2000)
+        self.text_width_spin.setSuffix(" px")
+        self.text_width_spin.valueChanged.connect(self._on_text_config_changed)
+        form5.addRow("Width", self.text_width_spin)
+
+        self.text_height_spin = QSpinBox()
+        self.text_height_spin.setRange(1, 2000)
+        self.text_height_spin.setSuffix(" px")
+        self.text_height_spin.valueChanged.connect(self._on_text_config_changed)
+        form5.addRow("Height", self.text_height_spin)
+
+        layout.addWidget(self.text_box)
+        self.text_box.setVisible(False)
+
         layout.addStretch(1)
         self.setEnabled(False)
 
@@ -116,13 +163,66 @@ class PropertiesPanel(QWidget):
         if field:
             self.property_changed.emit(self._type_id, field, sender.value())
 
+    def _on_pick_text_color(self) -> None:
+        if self._type_id is None:
+            return
+        initial = QColor(self._text_color)
+        color = QColorDialog.getColor(initial, self, "Select text color")
+        if color.isValid():
+            self._text_color = color.name().upper()
+            self._update_color_button()
+            self._on_text_config_changed()
+
+    def _update_color_button(self) -> None:
+        self.text_color_btn.setText(self._text_color)
+        self.text_color_btn.setStyleSheet(
+            f"background-color: {self._text_color}; color: {'#000000' if QColor(self._text_color).lightness() > 128 else '#FFFFFF'};"
+        )
+
+    def _update_text_controls_enabled(self) -> None:
+        enabled = self.text_enabled_check.isChecked()
+        auto_size = self.text_auto_size_check.isChecked()
+        for w in (
+            self.text_font_combo,
+            self.text_size_spin,
+            self.text_color_btn,
+            self.text_auto_size_check,
+        ):
+            w.setEnabled(enabled)
+        self.text_width_spin.setEnabled(enabled and not auto_size)
+        self.text_height_spin.setEnabled(enabled and not auto_size)
+
+    def _on_text_config_changed(self, *_args) -> None:
+        if self._updating or self._type_id is None or self._block is None:
+            return
+        self._update_text_controls_enabled()
+        existing = self._block.text_config
+        texts = (
+            list(existing.frame_texts)
+            if existing is not None and existing.frame_texts
+            else (default_frame_texts(self._block.name) or [""])
+        )
+        cfg = TextLayerConfig(
+            enabled=self.text_enabled_check.isChecked(),
+            font_family=self.text_font_combo.currentFont().family(),
+            font_size=self.text_size_spin.value(),
+            color=self._text_color,
+            auto_size=self.text_auto_size_check.isChecked(),
+            width=self.text_width_spin.value(),
+            height=self.text_height_spin.value(),
+            frame_texts=texts,
+        )
+        self.text_config_changed.emit(self._type_id, cfg)
+
     def show_block(self, block: Optional[Block]) -> None:
         self._updating = True
         try:
+            self._block = block
             if block is None:
                 self._type_id = None
                 self.title.setText("No block selected")
                 self.subtitle.setText("")
+                self.text_box.setVisible(False)
                 self.setEnabled(False)
                 return
             self.setEnabled(True)
@@ -146,5 +246,28 @@ class PropertiesPanel(QWidget):
             self.digit_box.setVisible(is_compound)
             if is_compound:
                 self.digit_offset_spin.setValue(block.digit_glyph_offset)
+
+            can_text = supports_text_rendering(block.name) or block.text_config is not None
+            self.text_box.setVisible(can_text)
+            if can_text:
+                cfg = block.text_config
+                if cfg is None:
+                    self.text_enabled_check.setChecked(False)
+                    self.text_font_combo.setCurrentFont(QFont("Sans Serif"))
+                    self.text_size_spin.setValue(32)
+                    self._text_color = "#FFFFFF"
+                    self.text_auto_size_check.setChecked(True)
+                    self.text_width_spin.setValue(max(1, block.width or 40))
+                    self.text_height_spin.setValue(max(1, block.height or 40))
+                else:
+                    self.text_enabled_check.setChecked(cfg.enabled)
+                    self.text_font_combo.setCurrentFont(QFont(cfg.font_family))
+                    self.text_size_spin.setValue(max(1, cfg.font_size))
+                    self._text_color = cfg.color or "#FFFFFF"
+                    self.text_auto_size_check.setChecked(cfg.auto_size)
+                    self.text_width_spin.setValue(max(1, cfg.width or block.width or 40))
+                    self.text_height_spin.setValue(max(1, cfg.height or block.height or 40))
+                self._update_color_button()
+                self._update_text_controls_enabled()
         finally:
             self._updating = False

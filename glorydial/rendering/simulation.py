@@ -191,7 +191,7 @@ def _battery_frame(block: Block, sim: SimState) -> int:
 def _background_frame(block: Block, sim: SimState) -> int:
     if not sim.is_live or block.images_count <= 1 or block.animation_speed <= 0:
         return 0
-    return (sim.anim_elapsed_ms // block.animation_speed) % block.images_count
+    return int((sim.anim_elapsed_ms * block.animation_speed) // 1000) % block.images_count
 
 
 def resolve_frame_index(block: Block, sim: SimState) -> int:

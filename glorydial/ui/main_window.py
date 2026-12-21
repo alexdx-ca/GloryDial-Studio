@@ -22,12 +22,13 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from ..formats import reader, writer
+from ..formats import reader, sidecar, writer
 from ..formats.errors import ValidationError
 from ..model import block_schema
-from ..model.block import Block, Frame, Project, ProjectHeader
+from ..model.block import Block, Frame, Project, ProjectHeader, TextLayerConfig
 from ..model.device import Device, DeviceDatabase
 from ..rendering.simulation import SimState
+from ..rendering.text_frames import render_text_frames
 from .canvas import WatchCanvasView
 from .dialogs.add_block_dialog import AddBlockDialog
 from .dialogs.device_manager import DeviceManagerDialog
@@ -93,6 +94,7 @@ class MainWindow(QMainWindow):
 
         self.properties_panel = PropertiesPanel()
         self.properties_panel.property_changed.connect(self._on_property_changed)
+        self.properties_panel.text_config_changed.connect(self._on_text_config_changed)
         self.properties_dock = QDockWidget("Properties", self)
         self.properties_dock.setObjectName("PropertiesDock")
         self.properties_dock.setWidget(self._wrap_in_scroll_area(self.properties_panel))
@@ -112,6 +114,7 @@ class MainWindow(QMainWindow):
         self.timeline_panel.delete_requested.connect(self._on_frame_delete)
         self.timeline_panel.move_requested.connect(self._on_frame_move)
         self.timeline_panel.export_requested.connect(self._on_frame_export)
+        self.timeline_panel.frame_text_changed.connect(self._on_frame_text_changed)
         self.timeline_dock = QDockWidget("Frames", self)
         self.timeline_dock.setObjectName("FramesDock")
         self.timeline_dock.setWidget(self._wrap_in_scroll_area(self.timeline_panel))
@@ -424,6 +427,28 @@ class MainWindow(QMainWindow):
             return
         block.frames[index].image.save(path)
 
+    def _on_text_config_changed(self, type_id: int, config: TextLayerConfig) -> None:
+        block = self.project.blocks.get(type_id)
+        if block is None:
+            return
+        block.text_config = config.copy()
+        if config.enabled and config.frame_texts:
+            block.frames = render_text_frames(block.text_config)
+        self._refresh_all()
+
+    def _on_frame_text_changed(self, index: int, text: str) -> None:
+        block = self._current_block()
+        if block is None or block.text_config is None:
+            return
+        if not (0 <= index < len(block.text_config.frame_texts)):
+            return
+        if block.text_config.frame_texts[index] == text:
+            return
+        block.text_config.frame_texts[index] = text
+        if block.text_config.enabled:
+            block.frames = render_text_frames(block.text_config)
+        self._refresh_all()
+
     # ---- simulation -------------------------------------------------------
     def _on_sim_changed(self, sim: SimState) -> None:
         self._sync_bg_anim_timer()
@@ -440,7 +465,7 @@ class MainWindow(QMainWindow):
             and bg.animation_speed > 0
         )
         if should_animate:
-            interval = max(16, bg.animation_speed)
+            interval = max(16, int(round(1000 / bg.animation_speed)))
             if not self._bg_anim_timer.isActive():
                 self._bg_anim_start = time.monotonic()
                 sim.anim_elapsed_ms = 0
@@ -496,6 +521,10 @@ class MainWindow(QMainWindow):
         except Exception as e:
             QMessageBox.critical(self, "Could not open file", str(e))
             return
+        try:
+            sidecar.load_sidecar(project, path)
+        except Exception as e:
+            QMessageBox.warning(self, "Sidecar JSON warning", f"Could not load sidecar JSON:\n{e}")
         if report.errors:
             QMessageBox.critical(self, "File has problems", "\n".join(report.errors))
         if report.warnings:
@@ -528,11 +557,17 @@ class MainWindow(QMainWindow):
         except ValidationError as e:
             QMessageBox.critical(self, "Cannot save", str(e))
             return
+        try:
+            json_path = sidecar.save_sidecar(self.project, path)
+        except Exception as e:
+            QMessageBox.warning(self, "Sidecar JSON warning", f"Saved .bin, but could not save sidecar JSON:\n{e}")
+            json_path = None
         self.current_path = path
         self._last_open_dir = str(Path(path).parent)
         self.undo_stack.setClean()
         self._update_window_title()
-        self.status.showMessage(f"Saved {path}", 4000)
+        msg = f"Saved {path} and {json_path.name}" if json_path else f"Saved {path}"
+        self.status.showMessage(msg, 4000)
 
     def _dropped_bin_path(self, event) -> Optional[str]:
         if event.mimeData().hasUrls():

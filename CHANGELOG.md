@@ -15,7 +15,10 @@ All notable changes to GloryDial Studio will be documented in this file.
 - **Tooltips & keyboard shortcuts** on toolbar actions (**New**, **Open**, **Save**, **Add Block**, **Devices**) and **Frames** panel buttons, plus a `Delete` shortcut in the **Frames** list.
 - UI/UX test suite in [test_ui_ux.py](tests/test_ui_ux.py) covering undo/redo, dirty flag tracking, Layers-to-Canvas selection sync, and canvas zoom/fit state.
 - Layers panel: press `Delete` to remove the selected block immediately without using the context menu.
-- **Animated background preview:** When **Use system time (live)** is enabled in the **Simulation** panel and the `Background` block has multiple frames with `animation_speed > 0`, the canvas animates the background frames according to the selected speed (ms per frame).
+- **Animated background preview:** When **Use system time (live)** is enabled in the **Simulation** panel and the `Background` block has multiple frames with `animation_speed > 0`, the canvas animates the background frames according to the selected speed (FPS).
+- **Font-rendered non-graphic layers:** Added `TextLayerConfig` in [block.py](glorydial/model/block.py), default frame texts and uniform-size Qt-to-Pillow rendering in [text_frames.py](glorydial/rendering/text_frames.py), and a **Font / Text layer** group box in [properties.py](glorydial/ui/properties.py) (font family, pixel font size, color picker, **Auto size** padded to the widest/tallest frame, or fixed **Width / Height**).
+- **Per-frame text fields:** Added a `QLineEdit` directly under each frame thumbnail in [timeline.py](glorydial/ui/timeline.py) when font rendering is enabled on the selected layer.
+- **Sidecar `.json` save/load:** Added [sidecar.py](glorydial/formats/sidecar.py) so saving writes both `<name>.bin` and `<name>.json`, and opening a `.bin` automatically restores matching text-layer settings if the `.json` sidecar exists.
 
 ### Changed
 - **Layers ↔ Canvas selection sync** via `WatchCanvasView.select_block(type_id)` with a signal suppression guard.

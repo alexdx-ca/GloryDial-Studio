@@ -11,9 +11,12 @@ from PyQt6.QtWidgets import (
     QAbstractItemView,
     QFileDialog,
     QHBoxLayout,
+    QLabel,
+    QLineEdit,
     QListWidget,
     QListWidgetItem,
     QPushButton,
+    QVBoxLayout,
     QWidget,
 )
 
@@ -36,6 +39,7 @@ class TimelinePanel(QWidget):
     delete_requested = pyqtSignal(int)
     move_requested = pyqtSignal(int, int)  # src, dst
     export_requested = pyqtSignal(int, str)
+    frame_text_changed = pyqtSignal(int, str)  # index, new text
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -88,11 +92,45 @@ class TimelinePanel(QWidget):
         self._block = block
         self.list.clear()
         if block is None:
+            self.list.setFixedHeight(100)
             self._update_buttons()
             return
-        for i, frame in enumerate(block.frames):
-            item = QListWidgetItem(QIcon(_pil_to_icon(frame.image)), str(i))
-            self.list.addItem(item)
+        use_text = block.text_config is not None and block.text_config.enabled
+        if use_text:
+            self.list.setFixedHeight(128)
+            texts = block.text_config.frame_texts
+            for i, frame in enumerate(block.frames):
+                item = QListWidgetItem()
+                item.setSizeHint(QSize(84, 112))
+                self.list.addItem(item)
+
+                cell = QWidget()
+                cell_layout = QVBoxLayout(cell)
+                cell_layout.setContentsMargins(2, 2, 2, 2)
+                cell_layout.setSpacing(2)
+
+                thumb = QLabel()
+                thumb.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                thumb.setFixedSize(68, 68)
+                thumb.setPixmap(_pil_to_icon(frame.image))
+                cell_layout.addWidget(thumb, alignment=Qt.AlignmentFlag.AlignHCenter)
+
+                text_val = texts[i] if i < len(texts) else ""
+                edit = QLineEdit(text_val)
+                edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                edit.setFixedWidth(74)
+                edit.setToolTip(f"Text for frame {i}")
+                edit.editingFinished.connect(
+                    lambda idx=i, e=edit: self.frame_text_changed.emit(idx, e.text())
+                )
+                cell_layout.addWidget(edit, alignment=Qt.AlignmentFlag.AlignHCenter)
+
+                self.list.setItemWidget(item, cell)
+        else:
+            self.list.setFixedHeight(100)
+            for i, frame in enumerate(block.frames):
+                item = QListWidgetItem(QIcon(_pil_to_icon(frame.image)), str(i))
+                self.list.addItem(item)
         self._update_buttons()
 
     def _current_index(self) -> Optional[int]:
