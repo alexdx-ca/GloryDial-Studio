@@ -731,6 +731,9 @@ class MainWindow(QMainWindow):
                     color=self.properties_panel._last_text_color,
                     antialias=self.properties_panel._last_text_antialias,
                     auto_size=True,
+                    tight_bounds=self.properties_panel._last_text_tight_bounds,
+                    h_align=self.properties_panel._last_text_h_align,
+                    v_align=self.properties_panel._last_text_v_align,
                     width=max(1, block.width or 40),
                     height=max(1, block.height or 40),
                     frame_texts=list(texts),
@@ -755,6 +758,12 @@ class MainWindow(QMainWindow):
                 cfg.antialias = bool(value)
             elif field == "auto_size":
                 cfg.auto_size = bool(value)
+            elif field == "tight_bounds":
+                cfg.tight_bounds = bool(value)
+            elif field == "h_align":
+                cfg.h_align = str(value)
+            elif field == "v_align":
+                cfg.v_align = str(value)
             elif field == "width":
                 cfg.width = int(value)
                 cfg.auto_size = False

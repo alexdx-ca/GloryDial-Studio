@@ -200,6 +200,38 @@ def _qimage_to_pil_rgba(qimg: QImage) -> Image.Image:
     ).copy()
 
 
+def _qt_alignment(h_align: str, v_align: str) -> Qt.AlignmentFlag:
+    h_map = {
+        "left": Qt.AlignmentFlag.AlignLeft,
+        "center": Qt.AlignmentFlag.AlignHCenter,
+        "right": Qt.AlignmentFlag.AlignRight,
+        "justify": Qt.AlignmentFlag.AlignJustify,
+    }
+    v_map = {
+        "top": Qt.AlignmentFlag.AlignTop,
+        "middle": Qt.AlignmentFlag.AlignVCenter,
+        "bottom": Qt.AlignmentFlag.AlignBottom,
+    }
+    return h_map.get(h_align, Qt.AlignmentFlag.AlignHCenter) | v_map.get(v_align, Qt.AlignmentFlag.AlignVCenter)
+
+
+def _align_offset(container_w: int, container_h: int, item_w: int, item_h: int, h_align: str, v_align: str) -> Tuple[int, int]:
+    if h_align == "left" or h_align == "justify":
+        x = 0
+    elif h_align == "right":
+        x = container_w - item_w
+    else:
+        x = (container_w - item_w) // 2
+
+    if v_align == "top":
+        y = 0
+    elif v_align == "bottom":
+        y = container_h - item_h
+    else:
+        y = (container_h - item_h) // 2
+    return x, y
+
+
 def render_text_frames(
     config: TextLayerConfig,
     *,
@@ -209,6 +241,9 @@ def render_text_frames(
 
     When ``config.auto_size`` is True, all frames are padded to the widest and
     tallest rendered text in the layer so digits/labels align evenly.
+    When ``config.tight_bounds`` is True, the font's full line height is ignored
+    and each glyph is cropped to its actual rendered pixel bounds before being
+    aligned inside the target frame dimensions.
     """
     texts = config.frame_texts
     if not texts:
@@ -219,6 +254,56 @@ def render_text_frames(
     if not config.antialias:
         font.setStyleStrategy(QFont.StyleStrategy.NoAntialias)
     metrics = QFontMetrics(font)
+
+    color = QColor(config.color)
+    if not color.isValid():
+        color = QColor("#FFFFFF")
+
+    h_align = (config.h_align or "center").lower()
+    v_align = (config.v_align or "middle").lower()
+    bg_color = (0, 0, 0, 255) if opaque_black_bg else (0, 0, 0, 0)
+
+    if config.tight_bounds:
+        cropped: List[Optional[Image.Image]] = []
+        max_w = 1
+        max_h = 1
+        for text in texts:
+            rect = metrics.boundingRect(text)
+            pad = max(4, int(config.font_size) // 4)
+            scratch_w = max(1, max(rect.width(), metrics.horizontalAdvance(text)) + pad * 2)
+            scratch_h = max(1, max(rect.height(), metrics.height()) + pad * 2)
+            qimg = QImage(scratch_w, scratch_h, QImage.Format.Format_RGBA8888)
+            qimg.fill(Qt.GlobalColor.transparent)
+            painter = QPainter(qimg)
+            painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, bool(config.antialias))
+            painter.setFont(font)
+            painter.setPen(color)
+            painter.drawText(0, 0, scratch_w, scratch_h, Qt.AlignmentFlag.AlignCenter, text)
+            painter.end()
+            pil = _qimage_to_pil_rgba(qimg)
+            bbox = pil.getbbox()
+            if bbox is not None:
+                glyph_img = pil.crop(bbox)
+                max_w = max(max_w, glyph_img.width)
+                max_h = max(max_h, glyph_img.height)
+                cropped.append(glyph_img)
+            else:
+                cropped.append(None)
+
+        if config.auto_size:
+            width, height = max_w, max_h
+        else:
+            width = max(1, int(config.width))
+            height = max(1, int(config.height))
+
+        frames: List[Frame] = []
+        for glyph_img in cropped:
+            canvas = Image.new("RGBA", (width, height), bg_color)
+            if glyph_img is not None:
+                ox, oy = _align_offset(width, height, glyph_img.width, glyph_img.height, h_align, v_align)
+                canvas.paste(glyph_img, (ox, oy), glyph_img)
+            frames.append(Frame(canvas))
+        return frames
 
     if config.auto_size:
         max_w = 1
@@ -232,11 +317,8 @@ def render_text_frames(
         width = max(1, int(config.width))
         height = max(1, int(config.height))
 
-    color = QColor(config.color)
-    if not color.isValid():
-        color = QColor("#FFFFFF")
-
-    frames: List[Frame] = []
+    alignment = _qt_alignment(h_align, v_align)
+    frames = []
     for text in texts:
         qimg = QImage(width, height, QImage.Format.Format_RGBA8888)
         qimg.fill(Qt.GlobalColor.black if opaque_black_bg else Qt.GlobalColor.transparent)
@@ -244,7 +326,7 @@ def render_text_frames(
         painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, bool(config.antialias))
         painter.setFont(font)
         painter.setPen(color)
-        painter.drawText(0, 0, width, height, Qt.AlignmentFlag.AlignCenter, text)
+        painter.drawText(0, 0, width, height, alignment, text)
         painter.end()
         frames.append(Frame(_qimage_to_pil_rgba(qimg)))
 

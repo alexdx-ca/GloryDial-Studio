@@ -186,6 +186,9 @@ class PropertiesPanel(QWidget):
         self._last_font_size: int = 32
         self._last_text_color: str = "#FFFFFF"
         self._last_text_antialias: bool = True
+        self._last_text_tight_bounds: bool = False
+        self._last_text_h_align: str = "center"
+        self._last_text_v_align: str = "middle"
         self._folder_fonts: List[FolderFontEntry] = []
         self._has_bin_folder: bool = False
         self._updating = False
@@ -333,6 +336,28 @@ class PropertiesPanel(QWidget):
         self.text_auto_size_check = QCheckBox("Auto size (pad to largest)")
         self.text_auto_size_check.stateChanged.connect(self._on_text_auto_size_changed)
         form5.addRow(self.text_auto_size_check)
+
+        self.text_tight_bounds_check = QCheckBox("Fit to glyph pixels (ignore line height)")
+        self.text_tight_bounds_check.setObjectName("TextTightBoundsCheck")
+        self.text_tight_bounds_check.stateChanged.connect(self._on_text_tight_bounds_changed)
+        form5.addRow(self.text_tight_bounds_check)
+
+        self.text_h_align_combo = QComboBox()
+        self.text_h_align_combo.setObjectName("TextHAlignCombo")
+        self.text_h_align_combo.addItem("Center", "center")
+        self.text_h_align_combo.addItem("Left", "left")
+        self.text_h_align_combo.addItem("Right", "right")
+        self.text_h_align_combo.addItem("Justified", "justify")
+        self.text_h_align_combo.currentIndexChanged.connect(self._on_text_h_align_changed)
+        form5.addRow("H align", self.text_h_align_combo)
+
+        self.text_v_align_combo = QComboBox()
+        self.text_v_align_combo.setObjectName("TextVAlignCombo")
+        self.text_v_align_combo.addItem("Middle", "middle")
+        self.text_v_align_combo.addItem("Top", "top")
+        self.text_v_align_combo.addItem("Bottom", "bottom")
+        self.text_v_align_combo.currentIndexChanged.connect(self._on_text_v_align_changed)
+        form5.addRow("V align", self.text_v_align_combo)
 
         self.text_width_spin = QSpinBox()
         self.text_width_spin.setRange(1, 2000)
@@ -495,6 +520,28 @@ class PropertiesPanel(QWidget):
         self._update_text_controls_enabled()
         self._emit_text_field_or_full("auto_size", state == Qt.CheckState.Checked.value)
 
+    def _on_text_tight_bounds_changed(self, state: int) -> None:
+        if self._updating or not self._blocks or state == Qt.CheckState.PartiallyChecked.value:
+            return
+        self.text_tight_bounds_check.setTristate(False)
+        checked = state == Qt.CheckState.Checked.value
+        self._last_text_tight_bounds = checked
+        self._emit_text_field_or_full("tight_bounds", checked)
+
+    def _on_text_h_align_changed(self, _index: int) -> None:
+        if self._updating or not self._blocks:
+            return
+        val = self.text_h_align_combo.currentData() or "center"
+        self._last_text_h_align = val
+        self._emit_text_field_or_full("h_align", val)
+
+    def _on_text_v_align_changed(self, _index: int) -> None:
+        if self._updating or not self._blocks:
+            return
+        val = self.text_v_align_combo.currentData() or "middle"
+        self._last_text_v_align = val
+        self._emit_text_field_or_full("v_align", val)
+
     def _on_text_width_changed(self, value: int) -> None:
         if self._updating or not self._blocks:
             return
@@ -586,6 +633,9 @@ class PropertiesPanel(QWidget):
             self.text_color_btn,
             self.text_antialias_check,
             self.text_auto_size_check,
+            self.text_tight_bounds_check,
+            self.text_h_align_combo,
+            self.text_v_align_combo,
         ):
             w.setEnabled(enabled)
         self.text_folder_font_combo.setEnabled(enabled and bool(self._folder_fonts))
@@ -637,6 +687,9 @@ class PropertiesPanel(QWidget):
         self._last_font_size = self.text_size_spin.value()
         self._last_text_color = self._text_color
         self._last_text_antialias = self.text_antialias_check.isChecked()
+        self._last_text_tight_bounds = self.text_tight_bounds_check.isChecked()
+        self._last_text_h_align = self.text_h_align_combo.currentData() or "center"
+        self._last_text_v_align = self.text_v_align_combo.currentData() or "middle"
 
         cfg = TextLayerConfig(
             enabled=self.text_enabled_check.isChecked(),
@@ -647,6 +700,9 @@ class PropertiesPanel(QWidget):
             color=self._text_color,
             antialias=self.text_antialias_check.isChecked(),
             auto_size=auto_size,
+            tight_bounds=self.text_tight_bounds_check.isChecked(),
+            h_align=self._last_text_h_align,
+            v_align=self._last_text_v_align,
             width=cfg_width,
             height=cfg_height,
             frame_texts=texts,
@@ -738,6 +794,11 @@ class PropertiesPanel(QWidget):
                         self._text_color = self._last_text_color
                         self._set_tristate_check(self.text_antialias_check, [self._last_text_antialias])
                         self._set_tristate_check(self.text_auto_size_check, [True])
+                        self._set_tristate_check(self.text_tight_bounds_check, [self._last_text_tight_bounds])
+                        idx_h = self.text_h_align_combo.findData(self._last_text_h_align)
+                        self.text_h_align_combo.setCurrentIndex(idx_h if idx_h >= 0 else 0)
+                        idx_v = self.text_v_align_combo.findData(self._last_text_v_align)
+                        self.text_v_align_combo.setCurrentIndex(idx_v if idx_v >= 0 else 0)
                         self._set_spin_mixed(self.text_width_spin, [max(1, block.width or 40)])
                         self._set_spin_mixed(self.text_height_spin, [max(1, block.height or 40)])
                     else:
@@ -752,6 +813,11 @@ class PropertiesPanel(QWidget):
                         self._text_color = cfg.color or "#FFFFFF"
                         self._set_tristate_check(self.text_antialias_check, [cfg.antialias])
                         self._set_tristate_check(self.text_auto_size_check, [cfg.auto_size])
+                        self._set_tristate_check(self.text_tight_bounds_check, [cfg.tight_bounds])
+                        idx_h = self.text_h_align_combo.findData(cfg.h_align or "center")
+                        self.text_h_align_combo.setCurrentIndex(idx_h if idx_h >= 0 else 0)
+                        idx_v = self.text_v_align_combo.findData(cfg.v_align or "middle")
+                        self.text_v_align_combo.setCurrentIndex(idx_v if idx_v >= 0 else 0)
                         if cfg.auto_size:
                             self._set_spin_mixed(self.text_width_spin, [max(1, block.width or cfg.width or 40)])
                             self._set_spin_mixed(self.text_height_spin, [max(1, block.height or cfg.height or 40)])
@@ -824,6 +890,16 @@ class PropertiesPanel(QWidget):
 
                 auto_vals = [c.auto_size for c in cfgs] if cfgs else [True]
                 self._set_tristate_check(self.text_auto_size_check, auto_vals)
+
+                tight_vals = [c.tight_bounds for c in cfgs] if cfgs else [self._last_text_tight_bounds]
+                self._set_tristate_check(self.text_tight_bounds_check, tight_vals)
+
+                h_val = (first_cfg.h_align if first_cfg else self._last_text_h_align) or "center"
+                idx_h = self.text_h_align_combo.findData(h_val)
+                self.text_h_align_combo.setCurrentIndex(idx_h if idx_h >= 0 else 0)
+                v_val = (first_cfg.v_align if first_cfg else self._last_text_v_align) or "middle"
+                idx_v = self.text_v_align_combo.findData(v_val)
+                self.text_v_align_combo.setCurrentIndex(idx_v if idx_v >= 0 else 0)
 
                 widths = [
                     max(1, (b.width or (b.text_config.width if b.text_config else 0) or 40))

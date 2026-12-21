@@ -62,6 +62,9 @@ class TextLayerConfig:
     color: str = "#FFFFFF"
     antialias: bool = True
     auto_size: bool = True
+    tight_bounds: bool = False  # Ignore font line height; use rendered glyph pixel bbox
+    h_align: str = "center"  # "left", "center", "right", "justify"
+    v_align: str = "middle"  # "top", "middle", "bottom"
     width: int = 0
     height: int = 0
     frame_texts: List[str] = field(default_factory=list)
@@ -76,6 +79,9 @@ class TextLayerConfig:
             color=self.color,
             antialias=self.antialias,
             auto_size=self.auto_size,
+            tight_bounds=self.tight_bounds,
+            h_align=self.h_align,
+            v_align=self.v_align,
             width=self.width,
             height=self.height,
             frame_texts=list(self.frame_texts),
