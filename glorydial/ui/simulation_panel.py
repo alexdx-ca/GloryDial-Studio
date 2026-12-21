@@ -135,6 +135,7 @@ class SimulationPanel(QWidget):
         is_live = bool(checked)
         self.state.is_live = is_live
         self.state.anim_elapsed_ms = 0
+        self.state.anim_frames.clear()
         if is_live:
             self._live_timer.start()
             self.datetime_edit.setEnabled(False)

@@ -28,7 +28,7 @@ from ..model import block_schema
 from ..model.block import Block, Frame, Project, ProjectHeader, TextLayerConfig
 from ..model.device import Device, DeviceDatabase
 from ..rendering.simulation import SimState
-from ..rendering.text_frames import render_text_frames
+from ..rendering.text_frames import folder_font_manager, render_text_frames
 from .canvas import WatchCanvasView
 from .dialogs.add_block_dialog import AddBlockDialog
 from .dialogs.device_manager import DeviceManagerDialog
@@ -64,10 +64,12 @@ class MainWindow(QMainWindow):
         self._bg_anim_start: Optional[float] = None
         self._bg_anim_timer = QTimer(self)
         self._bg_anim_timer.timeout.connect(self._tick_bg_animation)
+        self._anim_timers: dict[str, QTimer] = {}
         self.setAcceptDrops(True)
 
         self._build_ui()
         self._load_settings()
+        self._refresh_folder_fonts()
         self._refresh_all()
         self._update_window_title()
 
@@ -95,6 +97,7 @@ class MainWindow(QMainWindow):
         self.properties_panel = PropertiesPanel()
         self.properties_panel.property_changed.connect(self._on_property_changed)
         self.properties_panel.text_config_changed.connect(self._on_text_config_changed)
+        self.properties_panel.folder_fonts_refresh_requested.connect(self._refresh_folder_fonts)
         self.properties_dock = QDockWidget("Properties", self)
         self.properties_dock.setObjectName("PropertiesDock")
         self.properties_dock.setWidget(self._wrap_in_scroll_area(self.properties_panel))
@@ -431,9 +434,17 @@ class MainWindow(QMainWindow):
         block = self.project.blocks.get(type_id)
         if block is None:
             return
+        was_enabled = block.text_config is not None and block.text_config.enabled
         block.text_config = config.copy()
         if config.enabled and config.frame_texts:
             block.frames = render_text_frames(block.text_config)
+            if (
+                not was_enabled
+                and block.digit_glyph_offset == 0
+                and "0" in config.frame_texts
+                and block_schema.compound_digit_count(block.name) is not None
+            ):
+                block.digit_glyph_offset = config.frame_texts.index("0")
         self._refresh_all()
 
     def _on_frame_text_changed(self, index: int, text: str) -> None:
@@ -456,27 +467,41 @@ class MainWindow(QMainWindow):
 
     def _sync_bg_anim_timer(self) -> None:
         sim = self.simulation_panel.state
-        bg = self.project.background_block()
-        should_animate = (
-            sim.is_live
-            and bg is not None
-            and bg.visible
-            and bg.images_count > 1
-            and bg.animation_speed > 0
-        )
-        if should_animate:
-            interval = max(16, int(round(1000 / bg.animation_speed)))
-            if not self._bg_anim_timer.isActive():
-                self._bg_anim_start = time.monotonic()
-                sim.anim_elapsed_ms = 0
-                self._bg_anim_timer.setInterval(interval)
-                self._bg_anim_timer.start()
-            elif self._bg_anim_timer.interval() != interval:
-                self._bg_anim_timer.setInterval(interval)
-        else:
-            if self._bg_anim_timer.isActive():
-                self._bg_anim_timer.stop()
-            self._bg_anim_start = None
+        blocks_by_name = {b.name: b for b in self.project.blocks.values()}
+        for name in ("Background", "Animation"):
+            block = blocks_by_name.get(name)
+            should_animate = (
+                sim.is_live
+                and block is not None
+                and block.visible
+                and block.images_count > 1
+                and block.animation_speed > 0
+            )
+            timer = self._anim_timers.get(name)
+            if should_animate:
+                interval = max(16, int(round(1000 / block.animation_speed)))
+                if timer is None:
+                    timer = QTimer(self)
+                    timer.timeout.connect(lambda n=name: self._tick_block_animation(n))
+                    self._anim_timers[name] = timer
+                if not timer.isActive():
+                    sim.anim_frames[name] = 0
+                    timer.setInterval(interval)
+                    timer.start()
+                elif timer.interval() != interval:
+                    timer.setInterval(interval)
+            else:
+                if timer is not None and timer.isActive():
+                    timer.stop()
+                sim.anim_frames.pop(name, None)
+
+    def _tick_block_animation(self, block_name: str) -> None:
+        sim = self.simulation_panel.state
+        block = next((b for b in self.project.blocks.values() if b.name == block_name), None)
+        if block is None or block.images_count <= 1:
+            return
+        sim.anim_frames[block_name] = (sim.anim_frames.get(block_name, 0) + 1) % block.images_count
+        self.canvas.load_project(self.project, sim)
 
     def _tick_bg_animation(self) -> None:
         sim = self.simulation_panel.state
@@ -486,6 +511,14 @@ class MainWindow(QMainWindow):
         self.canvas.load_project(self.project, sim)
 
     # ---- file operations ----------------------------------------------------
+    def _refresh_folder_fonts(self) -> None:
+        if self.current_path:
+            entries = folder_font_manager.load_folder(Path(self.current_path).parent)
+            self.properties_panel.set_folder_fonts(entries, has_folder=True)
+        else:
+            folder_font_manager.unload()
+            self.properties_panel.set_folder_fonts([], has_folder=False)
+
     def _on_new(self) -> None:
         if not self._confirm_discard_changes():
             return
@@ -504,6 +537,7 @@ class MainWindow(QMainWindow):
         self._selected_type_id = None
         self.undo_stack.clear()
         self.undo_stack.setClean()
+        self._refresh_folder_fonts()
         self._refresh_all()
         self._update_window_title()
 
@@ -535,6 +569,7 @@ class MainWindow(QMainWindow):
         self._selected_type_id = None
         self.undo_stack.clear()
         self.undo_stack.setClean()
+        self._refresh_folder_fonts()
         self._refresh_all()
         self._update_window_title()
 
@@ -565,6 +600,7 @@ class MainWindow(QMainWindow):
         self.current_path = path
         self._last_open_dir = str(Path(path).parent)
         self.undo_stack.setClean()
+        self._refresh_folder_fonts()
         self._update_window_title()
         msg = f"Saved {path} and {json_path.name}" if json_path else f"Saved {path}"
         self.status.showMessage(msg, 4000)

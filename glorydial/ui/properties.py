@@ -5,37 +5,178 @@ ArrowLengthToCenter / ArrowWidth.
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import List, Optional
 
-from PyQt6.QtCore import pyqtSignal
-from PyQt6.QtGui import QColor, QFont
+from PyQt6.QtCore import QRect, QRectF, QSize, Qt, pyqtSignal
+from PyQt6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPalette
 from PyQt6.QtWidgets import (
+    QAbstractButton,
     QCheckBox,
     QColorDialog,
+    QComboBox,
     QFontComboBox,
     QFormLayout,
     QGroupBox,
+    QHBoxLayout,
     QLabel,
     QPushButton,
     QSpinBox,
+    QStyle,
+    QStyledItemDelegate,
     QVBoxLayout,
     QWidget,
 )
 
 from ..model.block import Block, TextLayerConfig
 from ..model import block_schema
-from ..rendering.text_frames import default_frame_texts, supports_text_rendering
+from ..rendering.text_frames import (
+    FolderFontEntry,
+    default_frame_texts,
+    supports_text_rendering,
+)
+
+
+class FontPreviewDelegate(QStyledItemDelegate):
+    """Renders all 14 digit glyphs in the item's font with a small UI-font label underneath."""
+
+    PREVIEW_GLYPHS = "-./0123456789:"
+
+    def __init__(self, *, is_system_combo: bool = False, parent=None):
+        super().__init__(parent)
+        self._is_system_combo = is_system_combo
+
+    def _resolve_item(self, index) -> Optional[tuple[str, str]]:
+        label = str(index.data(Qt.ItemDataRole.DisplayRole) or "")
+        if self._is_system_combo:
+            return (label, label) if label else None
+        data = index.data(Qt.ItemDataRole.UserRole)
+        if isinstance(data, tuple) and len(data) >= 1 and data[0]:
+            return (str(data[0]), label)
+        return None
+
+    def sizeHint(self, option, index) -> QSize:
+        resolved = self._resolve_item(index)
+        if resolved is None:
+            return super().sizeHint(option, index)
+        family, label = resolved
+        preview_font = QFont(family)
+        preview_font.setPixelSize(16)
+        label_font = QFont(option.font)
+        label_font.setPixelSize(10)
+        pm = QFontMetrics(preview_font)
+        lm = QFontMetrics(label_font)
+        w = max(pm.horizontalAdvance(self.PREVIEW_GLYPHS), lm.horizontalAdvance(label)) + 16
+        h = pm.height() + lm.height() + 10
+        return QSize(max(180, w), max(38, h))
+
+    def paint(self, painter: QPainter, option, index) -> None:
+        resolved = self._resolve_item(index)
+        if resolved is None:
+            super().paint(painter, option, index)
+            return
+
+        family, label = resolved
+        painter.save()
+
+        if option.state & QStyle.StateFlag.State_Selected:
+            painter.fillRect(option.rect, option.palette.highlight())
+            primary_color = option.palette.color(QPalette.ColorRole.HighlightedText)
+            secondary_color = QColor(primary_color)
+            secondary_color.setAlpha(190)
+        else:
+            primary_color = option.palette.color(QPalette.ColorRole.Text)
+            secondary_color = QColor("#9a9ba3")
+
+        rect = option.rect.adjusted(8, 4, -8, -4)
+        preview_font = QFont(family)
+        preview_font.setPixelSize(16)
+        label_font = QFont(option.font)
+        label_font.setPixelSize(10)
+
+        pm = QFontMetrics(preview_font)
+        preview_h = pm.height()
+        preview_rect = QRect(rect.left(), rect.top(), rect.width(), preview_h)
+        label_rect = QRect(
+            rect.left(),
+            rect.top() + preview_h + 2,
+            rect.width(),
+            max(1, rect.height() - preview_h - 2),
+        )
+
+        painter.setFont(preview_font)
+        painter.setPen(primary_color)
+        painter.drawText(
+            preview_rect,
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+            self.PREVIEW_GLYPHS,
+        )
+
+        painter.setFont(label_font)
+        painter.setPen(secondary_color)
+        elided = QFontMetrics(label_font).elidedText(
+            label, Qt.TextElideMode.ElideRight, label_rect.width()
+        )
+        painter.drawText(
+            label_rect,
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+            elided,
+        )
+
+        painter.restore()
+
+
+class ToggleSwitch(QAbstractButton):
+    """Compact pill toggle switch: unchecked = left (o ), checked = right ( o)."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFixedSize(38, 20)
+
+    def sizeHint(self) -> QSize:
+        return QSize(38, 20)
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        w, h = self.width(), self.height()
+        r = h / 2.0
+
+        if not self.isEnabled():
+            track_color = QColor("#3a3b42")
+            knob_color = QColor("#7a7b82")
+        elif self.isChecked():
+            track_color = QColor("#4f8cff")
+            knob_color = QColor("#ffffff")
+        else:
+            track_color = QColor("#555761")
+            knob_color = QColor("#ffffff")
+
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(track_color)
+        p.drawRoundedRect(QRectF(0, 0, w, h), r, r)
+
+        margin = 2.5
+        knob_d = h - 2 * margin
+        knob_x = (w - margin - knob_d) if self.isChecked() else margin
+        p.setBrush(knob_color)
+        p.drawEllipse(QRectF(knob_x, margin, knob_d, knob_d))
+        p.end()
 
 
 class PropertiesPanel(QWidget):
     property_changed = pyqtSignal(int, str, object)  # type_id, field name, value
     text_config_changed = pyqtSignal(int, object)  # type_id, TextLayerConfig
+    folder_fonts_refresh_requested = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._type_id: Optional[int] = None
         self._block: Optional[Block] = None
         self._text_color: str = "#FFFFFF"
+        self._folder_fonts: List[FolderFontEntry] = []
+        self._has_bin_folder: bool = False
         self._updating = False
 
         layout = QVBoxLayout(self)
@@ -99,9 +240,50 @@ class PropertiesPanel(QWidget):
         self.text_enabled_check.stateChanged.connect(self._on_text_config_changed)
         form5.addRow(self.text_enabled_check)
 
+        source_row = QWidget()
+        source_layout = QHBoxLayout(source_row)
+        source_layout.setContentsMargins(0, 0, 0, 0)
+        source_layout.setSpacing(6)
+        self.text_source_system_lbl = QLabel("System")
+        self.text_source_switch = ToggleSwitch()
+        self.text_source_switch.setObjectName("FontSourceSwitch")
+        self.text_source_switch.setToolTip("Toggle between system fonts and fonts in the current .bin folder")
+        self.text_source_switch.toggled.connect(self._on_font_source_toggled)
+        self.text_source_folder_lbl = QLabel("Folder")
+        source_layout.addWidget(self.text_source_system_lbl)
+        source_layout.addWidget(self.text_source_switch)
+        source_layout.addWidget(self.text_source_folder_lbl)
+        source_layout.addStretch(1)
+        form5.addRow("Font source", source_row)
+
+        font_container = QWidget()
+        font_container_layout = QVBoxLayout(font_container)
+        font_container_layout.setContentsMargins(0, 0, 0, 0)
+        font_container_layout.setSpacing(0)
+
         self.text_font_combo = QFontComboBox()
+        self.text_font_combo.setItemDelegate(FontPreviewDelegate(is_system_combo=True, parent=self.text_font_combo))
         self.text_font_combo.currentFontChanged.connect(self._on_text_config_changed)
-        form5.addRow("Font", self.text_font_combo)
+        font_container_layout.addWidget(self.text_font_combo)
+
+        self.text_folder_font_row = QWidget()
+        folder_font_layout = QHBoxLayout(self.text_folder_font_row)
+        folder_font_layout.setContentsMargins(0, 0, 0, 0)
+        folder_font_layout.setSpacing(4)
+        self.text_folder_font_combo = QComboBox()
+        self.text_folder_font_combo.setObjectName("FolderFontCombo")
+        self.text_folder_font_combo.setItemDelegate(FontPreviewDelegate(is_system_combo=False, parent=self.text_folder_font_combo))
+        self.text_folder_font_combo.currentIndexChanged.connect(self._on_text_config_changed)
+        self.text_folder_refresh_btn = QPushButton("↻")
+        self.text_folder_refresh_btn.setFixedWidth(28)
+        self.text_folder_refresh_btn.setToolTip("Rescan current .bin folder for fonts")
+        self.text_folder_refresh_btn.clicked.connect(self.folder_fonts_refresh_requested.emit)
+        folder_font_layout.addWidget(self.text_folder_font_combo, 1)
+        folder_font_layout.addWidget(self.text_folder_refresh_btn)
+        font_container_layout.addWidget(self.text_folder_font_row)
+        self.text_folder_font_row.setVisible(False)
+
+        form5.addRow("Font", font_container)
 
         self.text_size_spin = QSpinBox()
         self.text_size_spin.setRange(1, 500)
@@ -179,16 +361,70 @@ class PropertiesPanel(QWidget):
             f"background-color: {self._text_color}; color: {'#000000' if QColor(self._text_color).lightness() > 128 else '#FFFFFF'};"
         )
 
+    def set_folder_fonts(self, entries: List[FolderFontEntry], has_folder: bool) -> None:
+        """Update the list of fonts discovered in the current .bin's folder."""
+        self._folder_fonts = list(entries)
+        self._has_bin_folder = has_folder
+        was_updating = self._updating
+        self._updating = True
+        try:
+            prev_data = self.text_folder_font_combo.currentData()
+            self.text_folder_font_combo.clear()
+            if not has_folder:
+                self.text_folder_font_combo.addItem("(Save or open a .bin first)", None)
+            elif not entries:
+                self.text_folder_font_combo.addItem("(No fonts found in .bin folder)", None)
+            else:
+                for entry in entries:
+                    self.text_folder_font_combo.addItem(
+                        entry.display_name, (entry.family, entry.source_label)
+                    )
+                if prev_data is not None:
+                    idx = self.text_folder_font_combo.findData(prev_data)
+                    if idx >= 0:
+                        self.text_folder_font_combo.setCurrentIndex(idx)
+            self._update_text_controls_enabled()
+        finally:
+            self._updating = was_updating
+
+    def _select_folder_font(self, font_file: str, font_family: str) -> None:
+        if not self._folder_fonts:
+            return
+        for i in range(self.text_folder_font_combo.count()):
+            data = self.text_folder_font_combo.itemData(i)
+            if data is not None and font_file and data[1] == font_file:
+                self.text_folder_font_combo.setCurrentIndex(i)
+                return
+        for i in range(self.text_folder_font_combo.count()):
+            data = self.text_folder_font_combo.itemData(i)
+            if data is not None and font_family and data[0] == font_family:
+                self.text_folder_font_combo.setCurrentIndex(i)
+                return
+
+    def _on_font_source_toggled(self, _checked: bool) -> None:
+        self._update_text_controls_enabled()
+        self._on_text_config_changed()
+
     def _update_text_controls_enabled(self) -> None:
         enabled = self.text_enabled_check.isChecked()
         auto_size = self.text_auto_size_check.isChecked()
+        use_folder = self.text_source_switch.isChecked()
+
+        self.text_font_combo.setVisible(not use_folder)
+        self.text_folder_font_row.setVisible(use_folder)
+
         for w in (
+            self.text_source_switch,
+            self.text_source_system_lbl,
+            self.text_source_folder_lbl,
             self.text_font_combo,
+            self.text_folder_refresh_btn,
             self.text_size_spin,
             self.text_color_btn,
             self.text_auto_size_check,
         ):
             w.setEnabled(enabled)
+        self.text_folder_font_combo.setEnabled(enabled and bool(self._folder_fonts))
         self.text_width_spin.setEnabled(enabled and not auto_size)
         self.text_height_spin.setEnabled(enabled and not auto_size)
 
@@ -202,9 +438,25 @@ class PropertiesPanel(QWidget):
             if existing is not None and existing.frame_texts
             else (default_frame_texts(self._block.name) or [""])
         )
+        use_folder = self.text_source_switch.isChecked()
+        if use_folder:
+            data = self.text_folder_font_combo.currentData()
+            if data is not None:
+                font_family, font_file = data
+            else:
+                font_family = existing.font_family if existing is not None else "Sans Serif"
+                font_file = existing.font_file if existing is not None else ""
+            font_source = "folder"
+        else:
+            font_family = self.text_font_combo.currentFont().family()
+            font_file = ""
+            font_source = "system"
+
         cfg = TextLayerConfig(
             enabled=self.text_enabled_check.isChecked(),
-            font_family=self.text_font_combo.currentFont().family(),
+            font_source=font_source,
+            font_file=font_file,
+            font_family=font_family,
             font_size=self.text_size_spin.value(),
             color=self._text_color,
             auto_size=self.text_auto_size_check.isChecked(),
@@ -253,6 +505,7 @@ class PropertiesPanel(QWidget):
                 cfg = block.text_config
                 if cfg is None:
                     self.text_enabled_check.setChecked(False)
+                    self.text_source_switch.setChecked(False)
                     self.text_font_combo.setCurrentFont(QFont("Sans Serif"))
                     self.text_size_spin.setValue(32)
                     self._text_color = "#FFFFFF"
@@ -261,7 +514,12 @@ class PropertiesPanel(QWidget):
                     self.text_height_spin.setValue(max(1, block.height or 40))
                 else:
                     self.text_enabled_check.setChecked(cfg.enabled)
-                    self.text_font_combo.setCurrentFont(QFont(cfg.font_family))
+                    use_folder = cfg.font_source == "folder"
+                    self.text_source_switch.setChecked(use_folder)
+                    if use_folder:
+                        self._select_folder_font(cfg.font_file, cfg.font_family)
+                    else:
+                        self.text_font_combo.setCurrentFont(QFont(cfg.font_family))
                     self.text_size_spin.setValue(max(1, cfg.font_size))
                     self._text_color = cfg.color or "#FFFFFF"
                     self.text_auto_size_check.setChecked(cfg.auto_size)

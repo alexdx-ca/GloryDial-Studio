@@ -42,7 +42,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from ..model import block_schema
 from ..model.block import Block
@@ -63,9 +63,12 @@ class SimState:
     use_12_hour: bool = False
     is_live: bool = False
     anim_elapsed_ms: int = 0
+    anim_frames: Dict[str, int] = field(default_factory=dict)
 
     def clone(self) -> "SimState":
-        return SimState(**self.__dict__)
+        data = dict(self.__dict__)
+        data["anim_frames"] = dict(self.anim_frames)
+        return SimState(**data)
 
 
 def _digit(value: int, place: int) -> int:
@@ -149,6 +152,7 @@ _RESOLVERS = {
     "CaloriesImages2": lambda b, s: 0,
     "KilometresImages": lambda b, s: 0,
     "Background": lambda b, s: _background_frame(b, s),
+    "Animation": lambda b, s: _background_frame(b, s),
 }
 
 
@@ -191,6 +195,8 @@ def _battery_frame(block: Block, sim: SimState) -> int:
 def _background_frame(block: Block, sim: SimState) -> int:
     if not sim.is_live or block.images_count <= 1 or block.animation_speed <= 0:
         return 0
+    if block.name in sim.anim_frames:
+        return sim.anim_frames[block.name] % block.images_count
     return int((sim.anim_elapsed_ms * block.animation_speed) // 1000) % block.images_count
 
 

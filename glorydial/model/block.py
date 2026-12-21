@@ -55,6 +55,8 @@ class TextLayerConfig:
     """
 
     enabled: bool = False
+    font_source: str = "system"  # "system" or "folder"
+    font_file: str = ""  # relative path / zip entry label when font_source == "folder"
     font_family: str = "Sans Serif"
     font_size: int = 32  # pixels
     color: str = "#FFFFFF"
@@ -66,6 +68,8 @@ class TextLayerConfig:
     def copy(self) -> "TextLayerConfig":
         return TextLayerConfig(
             enabled=self.enabled,
+            font_source=self.font_source,
+            font_file=self.font_file,
             font_family=self.font_family,
             font_size=self.font_size,
             color=self.color,

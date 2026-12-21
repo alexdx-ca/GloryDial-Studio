@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Dict
 
 from ..model.block import Project, TextLayerConfig
-from ..rendering.text_frames import render_text_frames
+from ..rendering.text_frames import folder_font_manager, render_text_frames
 
 
 def sidecar_path(bin_path: str) -> Path:
@@ -24,6 +24,8 @@ def save_sidecar(project: Project, bin_path: str) -> Path:
         cfg = block.text_config
         text_layers[str(type_id)] = {
             "enabled": cfg.enabled,
+            "font_source": cfg.font_source,
+            "font_file": cfg.font_file,
             "font_family": cfg.font_family,
             "font_size": cfg.font_size,
             "color": cfg.color,
@@ -51,6 +53,8 @@ def load_sidecar(project: Project, bin_path: str) -> bool:
     if not in_path.exists():
         return False
 
+    folder_font_manager.load_folder(Path(bin_path).parent)
+
     with open(in_path, "r", encoding="utf-8") as fh:
         payload = json.load(fh)
 
@@ -68,6 +72,8 @@ def load_sidecar(project: Project, bin_path: str) -> bool:
             continue
         cfg = TextLayerConfig(
             enabled=bool(raw.get("enabled", False)),
+            font_source=str(raw.get("font_source", "system")),
+            font_file=str(raw.get("font_file", "")),
             font_family=str(raw.get("font_family", "Sans Serif")),
             font_size=int(raw.get("font_size", 32)),
             color=str(raw.get("color", "#FFFFFF")),
