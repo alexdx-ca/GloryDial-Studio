@@ -60,6 +60,7 @@ class TextLayerConfig:
     font_family: str = "Sans Serif"
     font_size: int = 32  # pixels
     color: str = "#FFFFFF"
+    antialias: bool = True
     auto_size: bool = True
     width: int = 0
     height: int = 0
@@ -73,6 +74,7 @@ class TextLayerConfig:
             font_family=self.font_family,
             font_size=self.font_size,
             color=self.color,
+            antialias=self.antialias,
             auto_size=self.auto_size,
             width=self.width,
             height=self.height,

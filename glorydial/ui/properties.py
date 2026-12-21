@@ -181,6 +181,7 @@ class PropertiesPanel(QWidget):
         self._last_font_family: str = "Sans Serif"
         self._last_font_size: int = 32
         self._last_text_color: str = "#FFFFFF"
+        self._last_text_antialias: bool = True
         self._folder_fonts: List[FolderFontEntry] = []
         self._has_bin_folder: bool = False
         self._updating = False
@@ -320,6 +321,12 @@ class PropertiesPanel(QWidget):
         self.text_color_btn = QPushButton("#FFFFFF")
         self.text_color_btn.clicked.connect(self._on_pick_text_color)
         form5.addRow("Color", self.text_color_btn)
+
+        self.text_antialias_check = QCheckBox("Anti-aliasing")
+        self.text_antialias_check.setObjectName("TextAntialiasCheck")
+        self.text_antialias_check.setChecked(True)
+        self.text_antialias_check.stateChanged.connect(self._on_text_config_changed)
+        form5.addRow(self.text_antialias_check)
 
         self.text_auto_size_check = QCheckBox("Auto size (pad to largest)")
         self.text_auto_size_check.stateChanged.connect(self._on_text_config_changed)
@@ -476,6 +483,7 @@ class PropertiesPanel(QWidget):
             self.text_folder_refresh_btn,
             self.text_size_spin,
             self.text_color_btn,
+            self.text_antialias_check,
             self.text_auto_size_check,
         ):
             w.setEnabled(enabled)
@@ -527,6 +535,7 @@ class PropertiesPanel(QWidget):
         self._last_font_family = font_family
         self._last_font_size = self.text_size_spin.value()
         self._last_text_color = self._text_color
+        self._last_text_antialias = self.text_antialias_check.isChecked()
 
         cfg = TextLayerConfig(
             enabled=self.text_enabled_check.isChecked(),
@@ -535,6 +544,7 @@ class PropertiesPanel(QWidget):
             font_family=font_family,
             font_size=self.text_size_spin.value(),
             color=self._text_color,
+            antialias=self.text_antialias_check.isChecked(),
             auto_size=auto_size,
             width=cfg_width,
             height=cfg_height,
@@ -600,6 +610,7 @@ class PropertiesPanel(QWidget):
                         self.text_font_combo.setCurrentFont(QFont(self._last_font_family))
                     self.text_size_spin.setValue(max(1, self._last_font_size))
                     self._text_color = self._last_text_color
+                    self.text_antialias_check.setChecked(self._last_text_antialias)
                     self.text_auto_size_check.setChecked(True)
                     self.text_width_spin.setValue(max(1, block.width or 40))
                     self.text_height_spin.setValue(max(1, block.height or 40))
@@ -613,6 +624,7 @@ class PropertiesPanel(QWidget):
                         self.text_font_combo.setCurrentFont(QFont(cfg.font_family))
                     self.text_size_spin.setValue(max(1, cfg.font_size))
                     self._text_color = cfg.color or "#FFFFFF"
+                    self.text_antialias_check.setChecked(cfg.antialias)
                     self.text_auto_size_check.setChecked(cfg.auto_size)
                     if cfg.auto_size:
                         self.text_width_spin.setValue(max(1, block.width or cfg.width or 40))

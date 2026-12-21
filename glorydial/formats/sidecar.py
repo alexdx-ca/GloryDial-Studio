@@ -29,6 +29,7 @@ def save_sidecar(project: Project, bin_path: str) -> Path:
             "font_family": cfg.font_family,
             "font_size": cfg.font_size,
             "color": cfg.color,
+            "antialias": cfg.antialias,
             "auto_size": cfg.auto_size,
             "width": cfg.width,
             "height": cfg.height,
@@ -87,13 +88,17 @@ def load_sidecar(project: Project, bin_path: str) -> bool:
             font_family=str(raw.get("font_family", "Sans Serif")),
             font_size=int(raw.get("font_size", 32)),
             color=str(raw.get("color", "#FFFFFF")),
+            antialias=bool(raw.get("antialias", True)),
             auto_size=bool(raw.get("auto_size", True)),
             width=int(raw.get("width", 0)),
             height=int(raw.get("height", 0)),
             frame_texts=[str(t) for t in raw.get("frame_texts", [])],
         )
         block.text_config = cfg
+        use_black_bg = project.compression_version in (1, 2)
         if cfg.enabled and cfg.frame_texts:
-            block.frames = render_text_frames(cfg)
+            block.frames = render_text_frames(cfg, opaque_black_bg=use_black_bg)
+            if use_black_bg:
+                block.black_is_transparent = True
 
     return True

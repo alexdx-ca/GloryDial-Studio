@@ -29,6 +29,7 @@ from __future__ import annotations
 from typing import Dict, List
 
 import numpy as np
+from PIL import Image
 
 from ..image_codec import argb6666, rgb565
 from ..model import block_schema
@@ -100,7 +101,20 @@ def validate_project(project: Project, version: int) -> ValidationReport:
     return report
 
 
+def _composite_on_black(image: Image.Image) -> Image.Image:
+    """Alpha-composite an RGBA image onto an opaque black background."""
+    rgba = image.convert("RGBA")
+    bg = Image.new("RGBA", rgba.size, (0, 0, 0, 255))
+    return Image.alpha_composite(bg, rgba)
+
+
+def _is_enabled_text_layer(block: Block) -> bool:
+    return block.text_config is not None and block.text_config.enabled
+
+
 def _pack_v1_or_v2_frame(image, block: Block, version: int) -> bytes:
+    if _is_enabled_text_layer(block):
+        image = _composite_on_black(image)
     raw = rgb565.pack_big_endian(image)
     if version == 1:
         return raw
@@ -188,6 +202,11 @@ def compile_bin(project: Project, version: int) -> bytes:
                 resource_bytes += frame_bytes
                 cursor += len(frame_bytes)
 
+        black_is_transparent = (
+            True
+            if version in (1, 2) and _is_enabled_text_layer(block)
+            else block.black_is_transparent
+        )
         desc = desc_mod.BlockDescriptor(
             type_id=block.type_id,
             width=effective_frames[0].width if effective_frames else 0,
@@ -197,7 +216,7 @@ def compile_bin(project: Project, version: int) -> bytes:
             y=block.y,
             animation_speed=block.animation_speed,
             images_count=len(effective_frames),
-            black_is_transparent=block.black_is_transparent,
+            black_is_transparent=black_is_transparent,
             arrow_full_length=block.arrow_full_length if block.is_hand else 0,
             arrow_length_to_center=block.arrow_length_to_center if block.is_hand else 0,
             arrow_width=block.arrow_width if block.is_hand else 0,

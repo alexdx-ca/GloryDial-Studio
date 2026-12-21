@@ -436,8 +436,11 @@ class MainWindow(QMainWindow):
             return
         was_enabled = block.text_config is not None and block.text_config.enabled
         block.text_config = config.copy()
+        use_black_bg = self.project.compression_version in (1, 2)
         if config.enabled and config.frame_texts:
-            block.frames = render_text_frames(block.text_config)
+            block.frames = render_text_frames(block.text_config, opaque_black_bg=use_black_bg)
+            if use_black_bg:
+                block.black_is_transparent = True
             if (
                 not was_enabled
                 and block.digit_glyph_offset == 0
@@ -456,8 +459,11 @@ class MainWindow(QMainWindow):
         if block.text_config.frame_texts[index] == text:
             return
         block.text_config.frame_texts[index] = text
+        use_black_bg = self.project.compression_version in (1, 2)
         if block.text_config.enabled:
-            block.frames = render_text_frames(block.text_config)
+            block.frames = render_text_frames(block.text_config, opaque_black_bg=use_black_bg)
+            if use_black_bg:
+                block.black_is_transparent = True
         self._refresh_all()
 
     # ---- simulation -------------------------------------------------------

@@ -200,7 +200,11 @@ def _qimage_to_pil_rgba(qimg: QImage) -> Image.Image:
     ).copy()
 
 
-def render_text_frames(config: TextLayerConfig) -> List[Frame]:
+def render_text_frames(
+    config: TextLayerConfig,
+    *,
+    opaque_black_bg: bool = False,
+) -> List[Frame]:
     """Render every entry in ``config.frame_texts`` at a single uniform layer size.
 
     When ``config.auto_size`` is True, all frames are padded to the widest and
@@ -212,6 +216,8 @@ def render_text_frames(config: TextLayerConfig) -> List[Frame]:
 
     font = QFont(config.font_family)
     font.setPixelSize(max(1, int(config.font_size)))
+    if not config.antialias:
+        font.setStyleStrategy(QFont.StyleStrategy.NoAntialias)
     metrics = QFontMetrics(font)
 
     if config.auto_size:
@@ -233,9 +239,9 @@ def render_text_frames(config: TextLayerConfig) -> List[Frame]:
     frames: List[Frame] = []
     for text in texts:
         qimg = QImage(width, height, QImage.Format.Format_RGBA8888)
-        qimg.fill(Qt.GlobalColor.transparent)
+        qimg.fill(Qt.GlobalColor.black if opaque_black_bg else Qt.GlobalColor.transparent)
         painter = QPainter(qimg)
-        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, bool(config.antialias))
         painter.setFont(font)
         painter.setPen(color)
         painter.drawText(0, 0, width, height, Qt.AlignmentFlag.AlignCenter, text)
