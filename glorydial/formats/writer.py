@@ -63,6 +63,8 @@ def validate_project(project: Project, version: int) -> ValidationReport:
         )
 
     for block in project.blocks.values():
+        if not block.visible:
+            continue
         if not block.frames:
             if block.uses_background_color and version in (3, 4) and project.screen_width % 2 != 0:
                 report.error(
@@ -165,7 +167,7 @@ def compile_bin(project: Project, version: int) -> bytes:
     report = validate_project(project, version)
     report.raise_if_errors()
 
-    ordered = project.ordered_blocks_for_compile()
+    ordered = [b for b in project.ordered_blocks_for_compile() if b.visible]
     representative_of = dedup.group_shared_resources(ordered)
 
     descriptor_bytes: List[bytes] = []

@@ -114,6 +114,77 @@ class ToggleVisibilityCommand(_BaseCommand):
         self._refresh_cb()
 
 
+class ToggleLockCommand(_BaseCommand):
+    def __init__(
+        self,
+        project: Project,
+        type_id: int,
+        old_locked: bool,
+        new_locked: bool,
+        refresh_cb: Callable[[], None],
+    ):
+        super().__init__("Lock block" if new_locked else "Unlock block", refresh_cb)
+        self._project = project
+        self._type_id = type_id
+        self._old_locked = old_locked
+        self._new_locked = new_locked
+
+    def redo(self) -> None:
+        block = self._project.blocks.get(self._type_id)
+        if block is not None:
+            block.locked = self._new_locked
+        self._refresh_cb()
+
+    def undo(self) -> None:
+        block = self._project.blocks.get(self._type_id)
+        if block is not None:
+            block.locked = self._old_locked
+        self._refresh_cb()
+
+
+class DuplicateBlockCommand(_BaseCommand):
+    def __init__(
+        self,
+        project: Project,
+        source_block: Block,
+        target_type_id: int,
+        refresh_cb: Callable[[Optional[int]], None],
+    ):
+        super().__init__(
+            f"Duplicate block {source_block.type_id} -> {target_type_id}",
+            lambda: refresh_cb(target_type_id),
+        )
+        self._project = project
+        self._source_type_id = source_block.type_id
+        self._target_type_id = target_type_id
+        self._select_cb = refresh_cb
+        self._cloned: Block = Block(
+            type_id=target_type_id,
+            x=source_block.x,
+            y=source_block.y,
+            animation_speed=source_block.animation_speed,
+            image_index=source_block.image_index,
+            black_is_transparent=source_block.black_is_transparent,
+            arrow_full_length=source_block.arrow_full_length,
+            arrow_length_to_center=source_block.arrow_length_to_center,
+            arrow_width=source_block.arrow_width,
+            frames=[Frame(f.image.copy()) for f in source_block.frames],
+            visible=source_block.visible,
+            locked=False,
+            digit_glyph_offset=source_block.digit_glyph_offset,
+            text_config=source_block.text_config.copy() if source_block.text_config is not None else None,
+            background_color=source_block.background_color,
+        )
+
+    def redo(self) -> None:
+        self._project.blocks[self._target_type_id] = self._cloned
+        self._select_cb(self._target_type_id)
+
+    def undo(self) -> None:
+        self._project.remove_block(self._target_type_id)
+        self._select_cb(self._source_type_id)
+
+
 class AddBlockCommand(_BaseCommand):
     def __init__(
         self,

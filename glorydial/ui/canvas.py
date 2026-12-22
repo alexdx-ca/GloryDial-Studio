@@ -40,10 +40,10 @@ def pil_to_qpixmap(image) -> QPixmap:
 
 
 class BlockItem(QGraphicsPixmapItem):
-    def __init__(self, type_id: int, movable: bool = True):
+    def __init__(self, type_id: int, movable: bool = True, selectable: bool = True):
         super().__init__()
         self.type_id = type_id
-        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable, True)
+        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable, selectable)
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsMovable, movable)
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemSendsGeometryChanges, True)
 
@@ -82,7 +82,7 @@ class WatchCanvasScene(QGraphicsScene):
                 elif bg.uses_background_color:
                     bg_image = bg.solid_background_image(project.screen_width, project.screen_height)
                 if bg_image is not None:
-                    item = BlockItem(bg.type_id, movable=False)
+                    item = BlockItem(bg.type_id, movable=False, selectable=not bg.locked)
                     item.setPixmap(pil_to_qpixmap(bg_image))
                     item.setZValue(-1)
                     item.setPos(0, 0)
@@ -94,7 +94,7 @@ class WatchCanvasScene(QGraphicsScene):
                 if not block.visible or not block.frames:
                     continue
 
-                item = BlockItem(block.type_id)
+                item = BlockItem(block.type_id, movable=not block.locked, selectable=not block.locked)
                 if block.is_hand:
                     idx = resolve_frame_index(block, sim)
                     image = block.frames[idx].image
@@ -190,6 +190,7 @@ class WatchCanvasView(QGraphicsView):
     block_moved = pyqtSignal(int, int, int)  # type_id, new_x, new_y
     blocks_moved = pyqtSignal(list)  # list[tuple[int, int, int]]
     delete_requested = pyqtSignal(list)  # list[int]
+    context_menu_requested = pyqtSignal(object)  # QPoint (global)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -243,7 +244,7 @@ class WatchCanvasView(QGraphicsView):
             self._scene.clearSelection()
             for tid in id_set:
                 item = self._scene.items_by_block.get(tid)
-                if item is not None:
+                if item is not None and (item.flags() & QGraphicsItem.GraphicsItemFlag.ItemIsSelectable):
                     item.setSelected(True)
         finally:
             self._suppress_selection_signal = False
@@ -274,6 +275,9 @@ class WatchCanvasView(QGraphicsView):
         self.block_selected.emit(ids[0] if ids else None)
 
     def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.RightButton:
+            event.accept()
+            return
         if event.button() == Qt.MouseButton.MiddleButton:
             self._panning = True
             self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
@@ -319,6 +323,17 @@ class WatchCanvasView(QGraphicsView):
         self._drag_start_positions.clear()
         if moves:
             self.blocks_moved.emit(moves)
+
+    def contextMenuEvent(self, event):
+        item = self.itemAt(event.pos())
+        if isinstance(item, BlockItem) and (item.flags() & QGraphicsItem.GraphicsItemFlag.ItemIsSelectable):
+            if not item.isSelected():
+                self._scene.clearSelection()
+                item.setSelected(True)
+            self.context_menu_requested.emit(event.globalPos())
+            event.accept()
+            return
+        super().contextMenuEvent(event)
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key.Key_A and (event.modifiers() & Qt.KeyboardModifier.ControlModifier):

@@ -111,6 +111,7 @@ class Block:
 
     # Editor-only convenience state (never written to the .bin):
     visible: bool = True  # ClockFaceEdit's "isLookImage" show/hide toggle
+    locked: bool = False  # Prevents accidental selection/editing on canvas & properties
     digit_glyph_offset: int = 0
     text_config: Optional[TextLayerConfig] = None
     background_color: Optional[str] = None

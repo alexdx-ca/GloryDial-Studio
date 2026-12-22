@@ -17,11 +17,13 @@ from PyQt6.QtWidgets import (
     QComboBox,
     QFontComboBox,
     QFormLayout,
+    QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
     QPushButton,
     QRadioButton,
+    QSizePolicy,
     QSpinBox,
     QStyle,
     QStyledItemDelegate,
@@ -252,19 +254,31 @@ class PropertiesPanel(QWidget):
         layout.addWidget(self.subtitle)
 
         general_box = QGroupBox("Position && Timing")
-        form = QFormLayout(general_box)
+        general_layout = QVBoxLayout(general_box)
+
+        self._pos_timing_grid_widget = QWidget()
+        self._pos_timing_grid = QGridLayout(self._pos_timing_grid_widget)
+        self._pos_timing_grid.setContentsMargins(0, 0, 0, 0)
+        self._pos_timing_grid.setHorizontalSpacing(8)
+        self._pos_timing_grid.setVerticalSpacing(6)
+        self._x_label = QLabel("X")
+        self._y_label = QLabel("Y")
+        self._anim_label = QLabel("Animation Speed")
         self.x_spin = self._make_spin(-20000, 20000)
         self.y_spin = self._make_spin(-20000, 20000)
         self.anim_spin = self._make_spin(0, 65535)
-        form.addRow("X", self.x_spin)
-        form.addRow("Y", self.y_spin)
-        form.addRow("Animation Speed", self.anim_spin)
+        general_layout.addWidget(self._pos_timing_grid_widget)
+
+        form = QFormLayout()
+        general_layout.addLayout(form)
 
         align_row = QWidget()
-        align_layout = QHBoxLayout(align_row)
-        align_layout.setContentsMargins(0, 0, 0, 0)
-        align_layout.setSpacing(4)
+        self._align_grid = QGridLayout(align_row)
+        self._align_grid.setContentsMargins(0, 0, 0, 0)
+        self._align_grid.setHorizontalSpacing(4)
+        self._align_grid.setVerticalSpacing(4)
         self.align_buttons: dict[str, QPushButton] = {}
+        self._align_mode_order = ["left", "center_h", "right", "top", "center_v", "bottom"]
         align_specs = [
             ("left", "AlignLeftButton", "Align Left"),
             ("center_h", "AlignCenterHButton", "Align Center Horizontally"),
@@ -281,15 +295,14 @@ class PropertiesPanel(QWidget):
             btn.setFixedSize(28, 28)
             btn.setToolTip(tooltip)
             btn.clicked.connect(lambda _checked=False, m=mode: self.align_requested.emit(m))
-            align_layout.addWidget(btn)
             self.align_buttons[mode] = btn
-        align_layout.addStretch(1)
         form.addRow("Align", align_row)
 
         align_target_row = QWidget()
-        align_target_layout = QHBoxLayout(align_target_row)
-        align_target_layout.setContentsMargins(0, 0, 0, 0)
-        align_target_layout.setSpacing(8)
+        self._align_target_grid = QGridLayout(align_target_row)
+        self._align_target_grid.setContentsMargins(0, 0, 0, 0)
+        self._align_target_grid.setHorizontalSpacing(8)
+        self._align_target_grid.setVerticalSpacing(4)
         self.align_target_group = QButtonGroup(self)
         self.align_target_group.setExclusive(True)
         self.align_to_canvas_radio = QRadioButton("Canvas")
@@ -311,14 +324,13 @@ class PropertiesPanel(QWidget):
         ):
             rb.toggled.connect(lambda checked, v=val: self._on_align_target_toggled(checked, v))
             self.align_target_group.addButton(rb)
-            align_target_layout.addWidget(rb)
-        align_target_layout.addStretch(1)
         form.addRow("Align to", align_target_row)
 
         layout.addWidget(general_box)
 
         appearance_box = QGroupBox("Appearance")
         form2 = QFormLayout(appearance_box)
+        form2.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         self.black_transparent_check = QCheckBox("Black is transparent")
         self.black_transparent_check.stateChanged.connect(self._on_black_transparent_changed)
         form2.addRow(self.black_transparent_check)
@@ -346,6 +358,7 @@ class PropertiesPanel(QWidget):
 
         self.arrow_box = QGroupBox("Hand geometry (ArrowInfo)")
         form3 = QFormLayout(self.arrow_box)
+        form3.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         self.arrow_full_spin = self._make_spin(0, 255)
         self.arrow_center_spin = self._make_spin(0, 255)
         self.arrow_width_spin = self._make_spin(0, 255)
@@ -356,6 +369,7 @@ class PropertiesPanel(QWidget):
 
         self.digit_box = QGroupBox("Digit glyph pool (preview only)")
         form4 = QFormLayout(self.digit_box)
+        form4.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         self.digit_offset_spin = self._make_spin(-255, 255)
         form4.addRow("Digit '0' is at frame", self.digit_offset_spin)
         digit_hint = QLabel(
@@ -371,29 +385,41 @@ class PropertiesPanel(QWidget):
 
         self.text_box = QGroupBox("Font / Text layer")
         form5 = QFormLayout(self.text_box)
+        form5.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         self.text_enabled_check = QCheckBox("Use font rendering")
         self.text_enabled_check.stateChanged.connect(self._on_text_enabled_changed)
         form5.addRow(self.text_enabled_check)
 
         source_aa_row = QWidget()
-        source_aa_layout = QHBoxLayout(source_aa_row)
-        source_aa_layout.setContentsMargins(0, 0, 0, 0)
-        source_aa_layout.setSpacing(6)
+        self._source_aa_grid = QGridLayout(source_aa_row)
+        self._source_aa_grid.setContentsMargins(0, 0, 0, 0)
+        self._source_aa_grid.setHorizontalSpacing(6)
+        self._source_aa_grid.setVerticalSpacing(4)
+        self._source_switch_widget = QWidget()
+        source_switch_layout = QHBoxLayout(self._source_switch_widget)
+        source_switch_layout.setContentsMargins(0, 0, 0, 0)
+        source_switch_layout.setSpacing(6)
         self.text_source_system_lbl = QLabel("System")
         self.text_source_switch = ToggleSwitch()
         self.text_source_switch.setObjectName("FontSourceSwitch")
         self.text_source_switch.setToolTip("Toggle between system fonts and fonts in the current .bin folder")
         self.text_source_switch.toggled.connect(self._on_font_source_toggled)
         self.text_source_folder_lbl = QLabel("Folder")
-        source_aa_layout.addWidget(self.text_source_system_lbl)
-        source_aa_layout.addWidget(self.text_source_switch)
-        source_aa_layout.addWidget(self.text_source_folder_lbl)
-        source_aa_layout.addStretch(1)
+        source_switch_layout.addWidget(self.text_source_system_lbl)
+        source_switch_layout.addWidget(self.text_source_switch)
+        source_switch_layout.addWidget(self.text_source_folder_lbl)
+        source_switch_layout.addStretch(1)
         self.text_antialias_check = QCheckBox("Anti-aliasing")
         self.text_antialias_check.setObjectName("TextAntialiasCheck")
         self.text_antialias_check.setChecked(True)
         self.text_antialias_check.stateChanged.connect(self._on_text_antialias_changed)
-        source_aa_layout.addWidget(self.text_antialias_check)
+        self.text_folder_refresh_btn = QPushButton()
+        self.text_folder_refresh_btn.setObjectName("RescanFolderFontsButton")
+        self.text_folder_refresh_btn.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_BrowserReload))
+        self.text_folder_refresh_btn.setIconSize(QSize(14, 14))
+        self.text_folder_refresh_btn.setFixedWidth(28)
+        self.text_folder_refresh_btn.setToolTip("Rescan current .bin folder for fonts")
+        self.text_folder_refresh_btn.clicked.connect(self.folder_fonts_refresh_requested.emit)
         form5.addRow("Source", source_aa_row)
 
         font_container = QWidget()
@@ -402,6 +428,9 @@ class PropertiesPanel(QWidget):
         font_container_layout.setSpacing(0)
 
         self.text_font_combo = QFontComboBox()
+        self.text_font_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.text_font_combo.setMinimumContentsLength(8)
+        self.text_font_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.text_font_combo.setItemDelegate(FontPreviewDelegate(is_system_combo=True, parent=self.text_font_combo))
         self.text_font_combo.currentFontChanged.connect(self._on_text_font_changed)
         font_container_layout.addWidget(self.text_font_combo)
@@ -412,58 +441,27 @@ class PropertiesPanel(QWidget):
         folder_font_layout.setSpacing(4)
         self.text_folder_font_combo = QComboBox()
         self.text_folder_font_combo.setObjectName("FolderFontCombo")
+        self.text_folder_font_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.text_folder_font_combo.setMinimumContentsLength(8)
+        self.text_folder_font_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.text_folder_font_combo.setItemDelegate(FontPreviewDelegate(is_system_combo=False, parent=self.text_folder_font_combo))
         self.text_folder_font_combo.currentIndexChanged.connect(self._on_text_folder_font_changed)
-        self.text_folder_refresh_btn = QPushButton()
-        self.text_folder_refresh_btn.setObjectName("RescanFolderFontsButton")
-        self.text_folder_refresh_btn.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_BrowserReload))
-        self.text_folder_refresh_btn.setIconSize(QSize(14, 14))
-        self.text_folder_refresh_btn.setFixedWidth(28)
-        self.text_folder_refresh_btn.setToolTip("Rescan current .bin folder for fonts")
-        self.text_folder_refresh_btn.clicked.connect(self.folder_fonts_refresh_requested.emit)
         folder_font_layout.addWidget(self.text_folder_font_combo, 1)
-        folder_font_layout.addWidget(self.text_folder_refresh_btn)
         font_container_layout.addWidget(self.text_folder_font_row)
         self.text_folder_font_row.setVisible(False)
 
         form5.addRow("Font", font_container)
 
-        size_color_row = QWidget()
-        size_color_layout = QHBoxLayout(size_color_row)
-        size_color_layout.setContentsMargins(0, 0, 0, 0)
-        size_color_layout.setSpacing(6)
-        self.text_size_spin = QSpinBox()
-        self.text_size_spin.setRange(1, 500)
-        self.text_size_spin.setSuffix(" px")
-        self.text_size_spin.valueChanged.connect(self._on_text_size_changed)
-        self.text_color_btn = QPushButton("#FFFFFF")
-        self.text_color_btn.clicked.connect(self._on_pick_text_color)
-        size_color_layout.addWidget(self.text_size_spin, 1)
-        size_color_layout.addWidget(QLabel("Color"))
-        size_color_layout.addWidget(self.text_color_btn, 1)
-        form5.addRow("Size", size_color_row)
-
-        sizing_checks_row = QWidget()
-        sizing_checks_layout = QHBoxLayout(sizing_checks_row)
-        sizing_checks_layout.setContentsMargins(0, 0, 0, 0)
-        sizing_checks_layout.setSpacing(8)
-        self.text_auto_size_check = QCheckBox("Auto size")
-        self.text_auto_size_check.setToolTip("Auto size (pad to largest)")
-        self.text_auto_size_check.stateChanged.connect(self._on_text_auto_size_changed)
-        self.text_tight_bounds_check = QCheckBox("Fit to glyph pixels")
-        self.text_tight_bounds_check.setObjectName("TextTightBoundsCheck")
-        self.text_tight_bounds_check.setToolTip("Fit to glyph pixels (ignore line height)")
-        self.text_tight_bounds_check.stateChanged.connect(self._on_text_tight_bounds_changed)
-        sizing_checks_layout.addWidget(self.text_auto_size_check)
-        sizing_checks_layout.addWidget(self.text_tight_bounds_check)
-        sizing_checks_layout.addStretch(1)
-        form5.addRow(sizing_checks_row)
-
         text_align_row = QWidget()
-        text_align_layout = QHBoxLayout(text_align_row)
-        text_align_layout.setContentsMargins(0, 0, 0, 0)
-        text_align_layout.setSpacing(2)
+        self._text_align_grid = QGridLayout(text_align_row)
+        self._text_align_grid.setContentsMargins(0, 0, 0, 0)
+        self._text_align_grid.setHorizontalSpacing(8)
+        self._text_align_grid.setVerticalSpacing(4)
 
+        self._text_h_align_widget = QWidget()
+        text_h_align_layout = QHBoxLayout(self._text_h_align_widget)
+        text_h_align_layout.setContentsMargins(0, 0, 0, 0)
+        text_h_align_layout.setSpacing(2)
         self.text_h_align_group = QButtonGroup(self)
         self.text_h_align_group.setExclusive(True)
         self.text_h_align_buttons: dict[str, QPushButton] = {}
@@ -486,10 +484,12 @@ class PropertiesPanel(QWidget):
             btn.clicked.connect(lambda _checked=False, v=val: self._on_text_h_align_changed(v))
             self.text_h_align_group.addButton(btn)
             self.text_h_align_buttons[val] = btn
-            text_align_layout.addWidget(btn)
+            text_h_align_layout.addWidget(btn)
 
-        text_align_layout.addSpacing(8)
-
+        self._text_v_align_widget = QWidget()
+        text_v_align_layout = QHBoxLayout(self._text_v_align_widget)
+        text_v_align_layout.setContentsMargins(0, 0, 0, 0)
+        text_v_align_layout.setSpacing(2)
         self.text_v_align_group = QButtonGroup(self)
         self.text_v_align_group.setExclusive(True)
         self.text_v_align_buttons: dict[str, QPushButton] = {}
@@ -511,31 +511,60 @@ class PropertiesPanel(QWidget):
             btn.clicked.connect(lambda _checked=False, v=val: self._on_text_v_align_changed(v))
             self.text_v_align_group.addButton(btn)
             self.text_v_align_buttons[val] = btn
-            text_align_layout.addWidget(btn)
+            text_v_align_layout.addWidget(btn)
 
-        text_align_layout.addStretch(1)
         form5.addRow("Align", text_align_row)
 
+        size_color_row = QWidget()
+        self._size_color_grid = QGridLayout(size_color_row)
+        self._size_color_grid.setContentsMargins(0, 0, 0, 0)
+        self._size_color_grid.setHorizontalSpacing(6)
+        self._size_color_grid.setVerticalSpacing(4)
+        self.text_size_spin = QSpinBox()
+        self.text_size_spin.setRange(1, 500)
+        self.text_size_spin.setSuffix(" px")
+        self.text_size_spin.valueChanged.connect(self._on_text_size_changed)
+        self._text_color_label = QLabel("Color")
+        self.text_color_btn = QPushButton("#FFFFFF")
+        self.text_color_btn.clicked.connect(self._on_pick_text_color)
+        form5.addRow("Size", size_color_row)
+
+        sizing_checks_row = QWidget()
+        self._sizing_checks_grid = QGridLayout(sizing_checks_row)
+        self._sizing_checks_grid.setContentsMargins(0, 0, 0, 0)
+        self._sizing_checks_grid.setHorizontalSpacing(8)
+        self._sizing_checks_grid.setVerticalSpacing(4)
+        self.text_auto_size_check = QCheckBox("Auto size")
+        self.text_auto_size_check.setToolTip("Auto size (pad to largest)")
+        self.text_auto_size_check.stateChanged.connect(self._on_text_auto_size_changed)
+        self.text_tight_bounds_check = QCheckBox("Fit to glyph pixels")
+        self.text_tight_bounds_check.setObjectName("TextTightBoundsCheck")
+        self.text_tight_bounds_check.setToolTip("Fit to glyph pixels (ignore line height)")
+        self.text_tight_bounds_check.stateChanged.connect(self._on_text_tight_bounds_changed)
+        form5.addRow(sizing_checks_row)
+
         wh_row = QWidget()
-        wh_layout = QHBoxLayout(wh_row)
-        wh_layout.setContentsMargins(0, 0, 0, 0)
-        wh_layout.setSpacing(6)
+        self._wh_grid = QGridLayout(wh_row)
+        self._wh_grid.setContentsMargins(0, 0, 0, 0)
+        self._wh_grid.setHorizontalSpacing(6)
+        self._wh_grid.setVerticalSpacing(4)
+        self._text_w_label = QLabel("W")
         self.text_width_spin = QSpinBox()
         self.text_width_spin.setRange(1, 2000)
         self.text_width_spin.setSuffix(" px")
         self.text_width_spin.valueChanged.connect(self._on_text_width_changed)
+        self._text_h_label = QLabel("H")
         self.text_height_spin = QSpinBox()
         self.text_height_spin.setRange(1, 2000)
         self.text_height_spin.setSuffix(" px")
         self.text_height_spin.valueChanged.connect(self._on_text_height_changed)
-        wh_layout.addWidget(QLabel("W"))
-        wh_layout.addWidget(self.text_width_spin, 1)
-        wh_layout.addWidget(QLabel("H"))
-        wh_layout.addWidget(self.text_height_spin, 1)
         form5.addRow("Frame", wh_row)
 
         layout.addWidget(self.text_box)
         self.text_box.setVisible(False)
+
+        self._pos_timing_mode = ""
+        self._update_pos_timing_layout(self.width())
 
         layout.addStretch(1)
         self.setEnabled(False)
@@ -545,6 +574,158 @@ class PropertiesPanel(QWidget):
         s.setRange(lo, hi)
         s.valueChanged.connect(self._on_spin_changed)
         return s
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._update_pos_timing_layout(event.size().width())
+
+    def _update_pos_timing_layout(self, width: int) -> None:
+        if width >= 440:
+            mode = "wide"
+        elif width >= 260:
+            mode = "medium"
+        else:
+            mode = "narrow"
+
+        if mode == self._pos_timing_mode:
+            return
+        self._pos_timing_mode = mode
+
+        def _clear_grid(g: QGridLayout, max_cols: int = 8) -> None:
+            while g.count():
+                g.takeAt(0)
+            for c in range(max_cols):
+                g.setColumnStretch(c, 0)
+
+        # Position & Timing: X / Y / Animation Speed
+        grid = self._pos_timing_grid
+        _clear_grid(grid, 6)
+        if mode == "wide":
+            grid.addWidget(self._x_label, 0, 0)
+            grid.addWidget(self.x_spin, 0, 1)
+            grid.addWidget(self._y_label, 0, 2)
+            grid.addWidget(self.y_spin, 0, 3)
+            grid.addWidget(self._anim_label, 0, 4)
+            grid.addWidget(self.anim_spin, 0, 5)
+            grid.setColumnStretch(1, 1)
+            grid.setColumnStretch(3, 1)
+            grid.setColumnStretch(5, 1)
+        elif mode == "medium":
+            grid.addWidget(self._x_label, 0, 0)
+            grid.addWidget(self.x_spin, 0, 1)
+            grid.addWidget(self._y_label, 0, 2)
+            grid.addWidget(self.y_spin, 0, 3)
+            grid.addWidget(self._anim_label, 1, 0, 1, 2)
+            grid.addWidget(self.anim_spin, 1, 2, 1, 2)
+            grid.setColumnStretch(1, 1)
+            grid.setColumnStretch(3, 1)
+        else:
+            grid.addWidget(self._x_label, 0, 0)
+            grid.addWidget(self.x_spin, 0, 1)
+            grid.addWidget(self._y_label, 1, 0)
+            grid.addWidget(self.y_spin, 1, 1)
+            grid.addWidget(self._anim_label, 2, 0)
+            grid.addWidget(self.anim_spin, 2, 1)
+            grid.setColumnStretch(1, 1)
+
+        # Align buttons: 1 row (wide/medium) or 2 rows of 3 (narrow)
+        align_grid = self._align_grid
+        _clear_grid(align_grid, 7)
+        if mode == "narrow":
+            for idx, key in enumerate(self._align_mode_order):
+                align_grid.addWidget(self.align_buttons[key], idx // 3, idx % 3)
+            align_grid.setColumnStretch(3, 1)
+        else:
+            for idx, key in enumerate(self._align_mode_order):
+                align_grid.addWidget(self.align_buttons[key], 0, idx)
+            align_grid.setColumnStretch(6, 1)
+
+        # Align to radio buttons: 1 row (wide/medium) or 1 column (narrow)
+        target_grid = self._align_target_grid
+        _clear_grid(target_grid, 4)
+        radios = (
+            self.align_to_canvas_radio,
+            self.align_to_selection_radio,
+            self.align_to_key_radio,
+        )
+        if mode == "narrow":
+            for idx, rb in enumerate(radios):
+                target_grid.addWidget(rb, idx, 0)
+            target_grid.setColumnStretch(1, 1)
+        else:
+            for idx, rb in enumerate(radios):
+                target_grid.addWidget(rb, 0, idx)
+            target_grid.setColumnStretch(3, 1)
+
+        # Text layer: Source + Anti-aliasing + Rescan
+        src_grid = self._source_aa_grid
+        _clear_grid(src_grid, 4)
+        if mode == "narrow":
+            src_grid.addWidget(self._source_switch_widget, 0, 0, 1, 2)
+            src_grid.addWidget(self.text_antialias_check, 1, 0)
+            src_grid.addWidget(self.text_folder_refresh_btn, 1, 1)
+            src_grid.setColumnStretch(0, 1)
+        else:
+            src_grid.addWidget(self._source_switch_widget, 0, 0)
+            src_grid.addWidget(self.text_antialias_check, 0, 1)
+            src_grid.addWidget(self.text_folder_refresh_btn, 0, 2)
+            src_grid.setColumnStretch(0, 1)
+
+        # Text layer: Size + Color
+        sc_grid = self._size_color_grid
+        _clear_grid(sc_grid, 3)
+        if mode == "narrow":
+            sc_grid.addWidget(self.text_size_spin, 0, 0, 1, 2)
+            sc_grid.addWidget(self._text_color_label, 1, 0)
+            sc_grid.addWidget(self.text_color_btn, 1, 1)
+            sc_grid.setColumnStretch(1, 1)
+        else:
+            sc_grid.addWidget(self.text_size_spin, 0, 0)
+            sc_grid.addWidget(self._text_color_label, 0, 1)
+            sc_grid.addWidget(self.text_color_btn, 0, 2)
+            sc_grid.setColumnStretch(0, 1)
+            sc_grid.setColumnStretch(2, 1)
+
+        # Text layer: Auto size + Fit to glyph pixels
+        chk_grid = self._sizing_checks_grid
+        _clear_grid(chk_grid, 3)
+        if mode == "narrow":
+            chk_grid.addWidget(self.text_auto_size_check, 0, 0)
+            chk_grid.addWidget(self.text_tight_bounds_check, 1, 0)
+            chk_grid.setColumnStretch(0, 1)
+        else:
+            chk_grid.addWidget(self.text_auto_size_check, 0, 0)
+            chk_grid.addWidget(self.text_tight_bounds_check, 0, 1)
+            chk_grid.setColumnStretch(2, 1)
+
+        # Text layer: Horizontal + Vertical align icon groups
+        ta_grid = self._text_align_grid
+        _clear_grid(ta_grid, 3)
+        if mode == "narrow":
+            ta_grid.addWidget(self._text_h_align_widget, 0, 0)
+            ta_grid.addWidget(self._text_v_align_widget, 1, 0)
+            ta_grid.setColumnStretch(1, 1)
+        else:
+            ta_grid.addWidget(self._text_h_align_widget, 0, 0)
+            ta_grid.addWidget(self._text_v_align_widget, 0, 1)
+            ta_grid.setColumnStretch(2, 1)
+
+        # Text layer: Frame W / H
+        wh_grid = self._wh_grid
+        _clear_grid(wh_grid, 4)
+        if mode == "narrow":
+            wh_grid.addWidget(self._text_w_label, 0, 0)
+            wh_grid.addWidget(self.text_width_spin, 0, 1)
+            wh_grid.addWidget(self._text_h_label, 1, 0)
+            wh_grid.addWidget(self.text_height_spin, 1, 1)
+            wh_grid.setColumnStretch(1, 1)
+        else:
+            wh_grid.addWidget(self._text_w_label, 0, 0)
+            wh_grid.addWidget(self.text_width_spin, 0, 1)
+            wh_grid.addWidget(self._text_h_label, 0, 2)
+            wh_grid.addWidget(self.text_height_spin, 0, 3)
+            wh_grid.setColumnStretch(1, 1)
+            wh_grid.setColumnStretch(3, 1)
 
     def _emit(self, field: str, value) -> None:
         if self._updating or not self._type_ids:

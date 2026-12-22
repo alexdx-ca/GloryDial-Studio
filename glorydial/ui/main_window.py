@@ -7,8 +7,8 @@ import time
 from typing import List, Optional, Tuple, Union
 
 from PIL import Image, ImageSequence
-from PyQt6.QtCore import QSettings, QTimer, Qt
-from PyQt6.QtGui import QAction, QKeySequence, QUndoStack
+from PyQt6.QtCore import QPointF, QRectF, QSettings, QTimer, Qt
+from PyQt6.QtGui import QAction, QColor, QIcon, QKeySequence, QPainter, QPen, QPixmap, QPolygonF, QUndoStack
 from PyQt6.QtWidgets import (
     QDockWidget,
     QFileDialog,
@@ -18,6 +18,7 @@ from PyQt6.QtWidgets import (
     QMessageBox,
     QScrollArea,
     QStatusBar,
+    QStyle,
     QToolBar,
     QWidget,
 )
@@ -34,7 +35,7 @@ from .dialogs.add_block_dialog import AddBlockDialog
 from .dialogs.device_manager import DeviceManagerDialog
 from .dialogs.new_project_dialog import NewProjectDialog
 from .layers import LayersPanel
-from .properties import PropertiesPanel
+from .properties import PropertiesPanel, _make_align_icon
 from .simulation_panel import SimulationPanel
 from .style import DARK_QSS
 from .timeline import TimelinePanel
@@ -42,12 +43,14 @@ from .undo_commands import (
     AddBlockCommand,
     DeleteBlockCommand,
     DeleteBlocksCommand,
+    DuplicateBlockCommand,
     MoveBlockCommand,
     MoveBlocksCommand,
     ReplaceFramesCommand,
     SetBlocksPropertyCommand,
     SetPropertyCommand,
     SetTextConfigCommand,
+    ToggleLockCommand,
     ToggleVisibilityCommand,
 )
 
@@ -99,14 +102,22 @@ class MainWindow(QMainWindow):
         self.canvas.block_moved.connect(self._on_block_moved)
         self.canvas.blocks_moved.connect(self._on_blocks_moved)
         self.canvas.delete_requested.connect(self._on_delete_blocks)
+        self.canvas.context_menu_requested.connect(self._on_canvas_context_menu)
 
         self.layers_panel = LayersPanel()
         self.layers_panel.blocks_selected.connect(self._on_layers_selected)
         self.layers_panel.visibility_toggled.connect(self._on_visibility_toggled)
         self.layers_panel.visibility_many_toggled.connect(self._on_visibility_many_toggled)
+        self.layers_panel.lock_toggled.connect(self._on_lock_toggled)
+        self.layers_panel.lock_many_toggled.connect(self._on_lock_many_toggled)
+        self.layers_panel.solo_requested.connect(self._on_solo_block)
+        self.layers_panel.show_all_requested.connect(self._on_show_all_blocks)
+        self.layers_panel.hide_all_requested.connect(self._on_hide_all_blocks)
+        self.layers_panel.unlock_all_requested.connect(self._on_unlock_all_blocks)
         self.layers_panel.delete_requested.connect(self._on_delete_block)
         self.layers_panel.delete_many_requested.connect(self._on_delete_blocks)
         self.layers_panel.duplicate_requested.connect(self._on_duplicate_frames_from)
+        self.layers_panel.duplicate_block_requested.connect(self._on_duplicate_block)
         self.layers_panel.add_requested.connect(self._on_add_block)
         self.layers_dock = QDockWidget("Layers", self)
         self.layers_dock.setObjectName("LayersDock")
@@ -161,60 +172,93 @@ class MainWindow(QMainWindow):
         menu = self.menuBar()
 
         file_menu = menu.addMenu("&File")
-        self._add_action(file_menu, "&New...", self._on_new, QKeySequence.StandardKey.New)
-        self._add_action(file_menu, "&Open BIN...", self._on_open, QKeySequence.StandardKey.Open)
-        self._add_action(file_menu, "&Save", self._on_save, QKeySequence.StandardKey.Save)
-        self._add_action(file_menu, "Save &As...", self._on_save_as, QKeySequence.StandardKey.SaveAs)
+        self._add_action(file_menu, "&New...", self._on_new, QKeySequence.StandardKey.New, icon=self._make_new_icon())
+        self._add_action(file_menu, "&Open BIN...", self._on_open, QKeySequence.StandardKey.Open, icon=self._make_open_icon())
+        self._add_action(file_menu, "&Save", self._on_save, QKeySequence.StandardKey.Save, icon=self._make_save_icon())
+        self._add_action(file_menu, "Save &As...", self._on_save_as, QKeySequence.StandardKey.SaveAs, icon=self._make_save_as_icon())
         file_menu.addSeparator()
-        self._add_action(file_menu, "Export Preview as PNG...", self._on_export_preview)
+        self._add_action(file_menu, "Export Preview as PNG...", self._on_export_preview, icon=self._make_export_icon())
         file_menu.addSeparator()
-        self._add_action(file_menu, "E&xit", self.close)
+        self._add_action(file_menu, "E&xit", self.close, icon=self._make_exit_icon())
 
         edit_menu = menu.addMenu("&Edit")
         undo_action = self.undo_stack.createUndoAction(self, "&Undo")
         undo_action.setShortcut(QKeySequence.StandardKey.Undo)
+        undo_action.setIcon(self._make_undo_icon())
         edit_menu.addAction(undo_action)
         redo_action = self.undo_stack.createRedoAction(self, "&Redo")
         redo_action.setShortcut(QKeySequence.StandardKey.Redo)
+        redo_action.setIcon(self._make_redo_icon())
         edit_menu.addAction(redo_action)
         edit_menu.addSeparator()
-        align_menu = edit_menu.addMenu("&Align")
-        self._add_action(align_menu, "Align &Left", lambda: self._align_selected("left"))
-        self._add_action(align_menu, "Align &Center Horizontally", lambda: self._align_selected("center_h"))
-        self._add_action(align_menu, "Align &Right", lambda: self._align_selected("right"))
-        align_menu.addSeparator()
-        self._add_action(align_menu, "Align &Top", lambda: self._align_selected("top"))
-        self._add_action(align_menu, "Align &Middle Vertically", lambda: self._align_selected("center_v"))
-        self._add_action(align_menu, "Align &Bottom", lambda: self._align_selected("bottom"))
+        self._add_action(edit_menu, "Align &Left", lambda: self._align_selected("left"), icon=_make_align_icon("left"))
+        self._add_action(edit_menu, "Align &Center Horizontally", lambda: self._align_selected("center_h"), icon=_make_align_icon("center_h"))
+        self._add_action(edit_menu, "Align &Right", lambda: self._align_selected("right"), icon=_make_align_icon("right"))
+        edit_menu.addSeparator()
+        self._add_action(edit_menu, "Align &Top", lambda: self._align_selected("top"), icon=_make_align_icon("top"))
+        self._add_action(edit_menu, "Align &Middle Vertically", lambda: self._align_selected("center_v"), icon=_make_align_icon("center_v"))
+        self._add_action(edit_menu, "Align &Bottom", lambda: self._align_selected("bottom"), icon=_make_align_icon("bottom"))
 
         device_menu = menu.addMenu("&Device")
-        self._add_action(device_menu, "Device &Manager...", self._on_device_manager)
+        self._add_action(device_menu, "Device &Manager...", self._on_device_manager, icon=self._make_smartwatch_icon())
 
         view_menu = menu.addMenu("&View")
-        self._add_action(view_menu, "Zoom &In", self.canvas.zoom_in, QKeySequence.StandardKey.ZoomIn)
-        self._add_action(view_menu, "Zoom &Out", self.canvas.zoom_out, QKeySequence.StandardKey.ZoomOut)
-        self._add_action(view_menu, "&Actual Size (100%)", self.canvas.reset_zoom, "Ctrl+0")
-        self._add_action(view_menu, "Fit Canvas", self.canvas.fit_to_view, "Ctrl+1")
+        self._add_action(view_menu, "Zoom &In", self.canvas.zoom_in, QKeySequence.StandardKey.ZoomIn, icon=self._make_zoom_in_icon())
+        self._add_action(view_menu, "Zoom &Out", self.canvas.zoom_out, QKeySequence.StandardKey.ZoomOut, icon=self._make_zoom_out_icon())
+        self._add_action(view_menu, "&Actual Size (100%)", self.canvas.reset_zoom, "Ctrl+0", icon=self._make_zoom_reset_icon())
+        self._add_action(view_menu, "Fit Canvas", self.canvas.fit_to_view, "Ctrl+1", icon=self._make_fit_canvas_icon())
         view_menu.addSeparator()
         for dock in (self.layers_dock, self.properties_dock, self.sim_dock, self.timeline_dock):
             view_menu.addAction(dock.toggleViewAction())
 
         help_menu = menu.addMenu("&Help")
-        self._add_action(help_menu, "&About", self._on_about)
+        self._add_action(help_menu, "&About", self._on_about, icon=self._make_about_icon())
 
         toolbar = QToolBar("Main")
         toolbar.setObjectName("MainToolBar")
         toolbar.setMovable(False)
+        toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.addToolBar(toolbar)
-        self._add_toolbar_action(toolbar, "New", "Create a new watch face project (Ctrl+N)", self._on_new)
-        self._add_toolbar_action(toolbar, "Open", "Open a .bin watch face file (Ctrl+O)", self._on_open)
-        self._add_toolbar_action(toolbar, "Save", "Save the current watch face (Ctrl+S)", self._on_save)
+        self._add_toolbar_action(
+            toolbar,
+            "New",
+            "Create a new watch face project (Ctrl+N)",
+            self._on_new,
+            icon=self._make_new_icon(),
+        )
+        self._add_toolbar_action(
+            toolbar,
+            "Open",
+            "Open a .bin watch face file (Ctrl+O)",
+            self._on_open,
+            icon=self._make_open_icon(),
+        )
+        self._add_toolbar_action(
+            toolbar,
+            "Save",
+            "Save the current watch face (Ctrl+S)",
+            self._on_save,
+            icon=self._make_save_icon(),
+        )
         toolbar.addSeparator()
-        self._add_toolbar_action(toolbar, "Add Block", "Add a new block to the watch face", self._on_add_block)
+        self._add_toolbar_action(
+            toolbar,
+            "Add Block",
+            "Add a new block to the watch face",
+            self._on_add_block,
+            icon=self._make_add_layer_icon(),
+        )
         toolbar.addSeparator()
-        self._add_toolbar_action(toolbar, "Devices", "Open the Device Manager", self._on_device_manager)
+        self._add_toolbar_action(
+            toolbar,
+            "Devices",
+            "Open the Device Manager",
+            self._on_device_manager,
+            icon=self._make_smartwatch_icon(),
+        )
         toolbar.addSeparator()
         self.live_action = QAction("Live", self)
+        self.live_action.setIcon(self._make_live_icon())
         self.live_action.setCheckable(True)
         self.live_action.setToolTip("Toggle live simulation preview")
         self.live_action.toggled.connect(self.simulation_panel.live_check.setChecked)
@@ -227,22 +271,346 @@ class MainWindow(QMainWindow):
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         return scroll
 
-    def _add_action(self, menu, text, handler, shortcut=None) -> QAction:
+    def _add_action(self, menu, text, handler, shortcut=None, icon: Optional[QIcon] = None) -> QAction:
         action = QAction(text, self)
+        if icon is not None:
+            action.setIcon(icon)
         action.triggered.connect(handler)
         if shortcut:
             action.setShortcut(shortcut)
         menu.addAction(action)
         return action
 
-    def _add_toolbar_action(self, toolbar: QToolBar, text: str, tooltip: str, handler, shortcut=None) -> QAction:
+    def _on_canvas_context_menu(self, global_pos) -> None:
+        self.layers_panel.show_context_menu_for_selection(global_pos, show_header=True)
+
+    def _add_toolbar_action(
+        self,
+        toolbar: QToolBar,
+        text: str,
+        tooltip: str,
+        handler,
+        shortcut=None,
+        icon: Optional[QIcon] = None,
+    ) -> QAction:
         action = QAction(text, self)
+        if icon is not None:
+            action.setIcon(icon)
         action.setToolTip(tooltip)
         if shortcut:
             action.setShortcut(shortcut)
         action.triggered.connect(handler)
         toolbar.addAction(action)
         return action
+
+    def _make_new_icon(self, size: int = 16) -> QIcon:
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        color = QColor("#e0e0e0")
+        painter.setPen(QPen(color, 1.3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        # Page outline with folded top-right corner
+        painter.drawPolygon(
+            QPolygonF([
+                QPointF(3.5, 2.0),
+                QPointF(9.5, 2.0),
+                QPointF(12.5, 5.0),
+                QPointF(12.5, 14.0),
+                QPointF(3.5, 14.0),
+            ])
+        )
+        painter.drawPolyline(
+            QPolygonF([QPointF(9.5, 2.0), QPointF(9.5, 5.0), QPointF(12.5, 5.0)])
+        )
+        # Small '+' centered inside the page
+        painter.drawLine(QPointF(8.0, 7.5), QPointF(8.0, 11.5))
+        painter.drawLine(QPointF(6.0, 9.5), QPointF(10.0, 9.5))
+        painter.end()
+        return QIcon(pixmap)
+
+    def _make_open_icon(self, size: int = 16) -> QIcon:
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        color = QColor("#e0e0e0")
+        painter.setPen(QPen(color, 1.3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        # Back folder tab and body
+        painter.drawPolyline(
+            QPolygonF([
+                QPointF(2.0, 12.5),
+                QPointF(2.0, 3.5),
+                QPointF(6.0, 3.5),
+                QPointF(7.5, 5.2),
+                QPointF(13.0, 5.2),
+                QPointF(13.0, 7.2),
+            ])
+        )
+        # Open front flap
+        painter.drawPolygon(
+            QPolygonF([
+                QPointF(2.0, 12.5),
+                QPointF(3.6, 7.2),
+                QPointF(14.2, 7.2),
+                QPointF(12.6, 12.5),
+            ])
+        )
+        painter.end()
+        return QIcon(pixmap)
+
+    def _make_save_icon(self, size: int = 16) -> QIcon:
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        color = QColor("#e0e0e0")
+        painter.setPen(QPen(color, 1.3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        # Floppy disk outer body with chamfered top-right corner
+        painter.drawPolygon(
+            QPolygonF([
+                QPointF(2.5, 2.5),
+                QPointF(11.2, 2.5),
+                QPointF(13.5, 4.8),
+                QPointF(13.5, 13.5),
+                QPointF(2.5, 13.5),
+            ])
+        )
+        # Top shutter
+        painter.drawRect(QRectF(5.0, 2.5, 5.0, 3.5))
+        # Bottom label area
+        painter.drawRect(QRectF(4.5, 8.8, 7.0, 4.7))
+        painter.end()
+        return QIcon(pixmap)
+
+    def _make_live_icon(self, size: int = 16) -> QIcon:
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        color = QColor("#e0e0e0")
+        painter.setPen(QPen(color, 1.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        # Clean play triangle
+        painter.drawPolygon(
+            QPolygonF([QPointF(4.5, 3.0), QPointF(12.8, 8.0), QPointF(4.5, 13.0)])
+        )
+        painter.end()
+        return QIcon(pixmap)
+
+    def _make_add_layer_icon(self, size: int = 16) -> QIcon:
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        color = QColor("#e0e0e0")
+        painter.setPen(QPen(color, 1.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        # Stacked layer diamonds (top layer + lower layer edge)
+        painter.drawPolygon(
+            QPolygonF([QPointF(8.0, 2.0), QPointF(14.0, 5.5), QPointF(8.0, 9.0), QPointF(2.0, 5.5)])
+        )
+        painter.drawLine(QPointF(2.0, 9.0), QPointF(8.0, 12.5))
+        painter.drawLine(QPointF(8.0, 12.5), QPointF(10.5, 11.0))
+        # Small '+' badge in bottom-right
+        painter.drawLine(QPointF(12.0, 9.8), QPointF(12.0, 14.8))
+        painter.drawLine(QPointF(9.5, 12.3), QPointF(14.5, 12.3))
+        painter.end()
+        return QIcon(pixmap)
+
+    def _make_smartwatch_icon(self, size: int = 16) -> QIcon:
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        color = QColor("#e0e0e0")
+        painter.setPen(QPen(color, 1.3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        # Top and bottom watch straps
+        painter.drawRoundedRect(QRectF(5.5, 1.0, 5.0, 2.5), 0.6, 0.6)
+        painter.drawRoundedRect(QRectF(5.5, 12.5, 5.0, 2.5), 0.6, 0.6)
+        # Watch body
+        painter.drawRoundedRect(QRectF(3.5, 3.5, 9.0, 9.0), 2.2, 2.2)
+        # Side crown
+        painter.drawLine(QPointF(13.0, 6.8), QPointF(13.0, 9.2))
+        # Watch hands
+        painter.drawLine(QPointF(8.0, 8.0), QPointF(8.0, 5.8))
+        painter.drawLine(QPointF(8.0, 8.0), QPointF(10.0, 8.0))
+        painter.end()
+        return QIcon(pixmap)
+
+    def _make_save_as_icon(self, size: int = 16) -> QIcon:
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        color = QColor("#e0e0e0")
+        painter.setPen(QPen(color, 1.3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        # Floppy disk body
+        painter.drawPolygon(
+            QPolygonF([
+                QPointF(2.0, 2.5),
+                QPointF(10.2, 2.5),
+                QPointF(12.2, 4.5),
+                QPointF(12.2, 12.8),
+                QPointF(2.0, 12.8),
+            ])
+        )
+        painter.drawRect(QRectF(4.2, 2.5, 4.5, 3.2))
+        # Small pencil / edit stroke in bottom-right
+        painter.setPen(QPen(QColor("#7ba3f5"), 1.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        painter.drawLine(QPointF(9.5, 13.8), QPointF(14.0, 9.3))
+        painter.end()
+        return QIcon(pixmap)
+
+    def _make_export_icon(self, size: int = 16) -> QIcon:
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        color = QColor("#e0e0e0")
+        painter.setPen(QPen(color, 1.35, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        # Tray / box
+        painter.drawPolyline(
+            QPolygonF([QPointF(2.5, 9.5), QPointF(2.5, 13.5), QPointF(13.5, 13.5), QPointF(13.5, 9.5)])
+        )
+        # Upward export arrow
+        painter.drawLine(QPointF(8.0, 10.2), QPointF(8.0, 2.5))
+        painter.drawPolyline(QPolygonF([QPointF(5.0, 5.5), QPointF(8.0, 2.5), QPointF(11.0, 5.5)]))
+        painter.end()
+        return QIcon(pixmap)
+
+    def _make_exit_icon(self, size: int = 16) -> QIcon:
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        color = QColor("#e0e0e0")
+        painter.setPen(QPen(color, 1.35, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        # Door frame
+        painter.drawPolyline(
+            QPolygonF([QPointF(9.0, 2.5), QPointF(3.0, 2.5), QPointF(3.0, 13.5), QPointF(9.0, 13.5)])
+        )
+        # Outward arrow
+        painter.drawLine(QPointF(6.5, 8.0), QPointF(13.5, 8.0))
+        painter.drawPolyline(QPolygonF([QPointF(11.0, 5.5), QPointF(13.5, 8.0), QPointF(11.0, 10.5)]))
+        painter.end()
+        return QIcon(pixmap)
+
+    def _make_undo_icon(self, size: int = 16) -> QIcon:
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        color = QColor("#e0e0e0")
+        painter.setPen(QPen(color, 1.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        # Curved arrow pointing left
+        painter.drawPolyline(QPolygonF([QPointF(5.8, 3.2), QPointF(2.8, 6.2), QPointF(5.8, 9.2)]))
+        painter.drawLine(QPointF(3.2, 6.2), QPointF(9.2, 6.2))
+        painter.drawArc(QRectF(5.5, 6.2, 7.5, 6.8), -90 * 16, 180 * 16)
+        painter.drawLine(QPointF(7.0, 13.0), QPointF(9.2, 13.0))
+        painter.end()
+        return QIcon(pixmap)
+
+    def _make_redo_icon(self, size: int = 16) -> QIcon:
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        color = QColor("#e0e0e0")
+        painter.setPen(QPen(color, 1.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        # Curved arrow pointing right
+        painter.drawPolyline(QPolygonF([QPointF(10.2, 3.2), QPointF(13.2, 6.2), QPointF(10.2, 9.2)]))
+        painter.drawLine(QPointF(12.8, 6.2), QPointF(6.8, 6.2))
+        painter.drawArc(QRectF(3.0, 6.2, 7.5, 6.8), 90 * 16, 180 * 16)
+        painter.drawLine(QPointF(6.8, 13.0), QPointF(9.0, 13.0))
+        painter.end()
+        return QIcon(pixmap)
+
+    def _make_zoom_in_icon(self, size: int = 16) -> QIcon:
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        color = QColor("#e0e0e0")
+        painter.setPen(QPen(color, 1.35, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawEllipse(QRectF(2.2, 2.2, 8.8, 8.8))
+        painter.drawLine(QPointF(9.8, 9.8), QPointF(13.8, 13.8))
+        painter.drawLine(QPointF(6.6, 4.6), QPointF(6.6, 8.6))
+        painter.drawLine(QPointF(4.6, 6.6), QPointF(8.6, 6.6))
+        painter.end()
+        return QIcon(pixmap)
+
+    def _make_zoom_out_icon(self, size: int = 16) -> QIcon:
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        color = QColor("#e0e0e0")
+        painter.setPen(QPen(color, 1.35, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawEllipse(QRectF(2.2, 2.2, 8.8, 8.8))
+        painter.drawLine(QPointF(9.8, 9.8), QPointF(13.8, 13.8))
+        painter.drawLine(QPointF(4.6, 6.6), QPointF(8.6, 6.6))
+        painter.end()
+        return QIcon(pixmap)
+
+    def _make_zoom_reset_icon(self, size: int = 16) -> QIcon:
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        color = QColor("#e0e0e0")
+        painter.setPen(QPen(color, 1.35, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRoundedRect(QRectF(1.8, 3.0, 12.4, 10.0), 1.8, 1.8)
+        # 1:1 bars
+        painter.drawLine(QPointF(4.8, 5.5), QPointF(4.8, 10.5))
+        painter.drawPoint(QPointF(8.0, 6.8))
+        painter.drawPoint(QPointF(8.0, 9.2))
+        painter.drawLine(QPointF(11.2, 5.5), QPointF(11.2, 10.5))
+        painter.end()
+        return QIcon(pixmap)
+
+    def _make_fit_canvas_icon(self, size: int = 16) -> QIcon:
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        color = QColor("#e0e0e0")
+        painter.setPen(QPen(color, 1.35, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        # Four corner brackets
+        painter.drawPolyline(QPolygonF([QPointF(2.2, 5.5), QPointF(2.2, 2.2), QPointF(5.5, 2.2)]))
+        painter.drawPolyline(QPolygonF([QPointF(10.5, 2.2), QPointF(13.8, 2.2), QPointF(13.8, 5.5)]))
+        painter.drawPolyline(QPolygonF([QPointF(2.2, 10.5), QPointF(2.2, 13.8), QPointF(5.5, 13.8)]))
+        painter.drawPolyline(QPolygonF([QPointF(10.5, 13.8), QPointF(13.8, 13.8), QPointF(13.8, 10.5)]))
+        painter.end()
+        return QIcon(pixmap)
+
+    def _make_about_icon(self, size: int = 16) -> QIcon:
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        color = QColor("#e0e0e0")
+        painter.setPen(QPen(color, 1.35, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawEllipse(QRectF(2.0, 2.0, 12.0, 12.0))
+        painter.drawLine(QPointF(8.0, 7.4), QPointF(8.0, 11.2))
+        painter.setBrush(color)
+        painter.drawEllipse(QPointF(8.0, 5.0), 0.75, 0.75)
+        painter.end()
+        return QIcon(pixmap)
 
     def _settings(self) -> QSettings:
         return QSettings("GloryDial", "GloryDialStudio")
@@ -370,7 +738,7 @@ class MainWindow(QMainWindow):
     # ---- block editing ---------------------------------------------------
     def _on_block_moved(self, type_id: int, x: int, y: int) -> None:
         block = self.project.blocks.get(type_id)
-        if block is None or (block.x, block.y) == (x, y):
+        if block is None or block.locked or (block.x, block.y) == (x, y):
             return
         self.undo_stack.push(
             MoveBlockCommand(self.project, type_id, (block.x, block.y), (x, y), self._refresh_all)
@@ -384,7 +752,7 @@ class MainWindow(QMainWindow):
         changes = []
         for tid, x, y in moves:
             block = self.project.blocks.get(tid)
-            if block is not None and (block.x, block.y) != (x, y):
+            if block is not None and not block.locked and (block.x, block.y) != (x, y):
                 changes.append((tid, (block.x, block.y), (x, y)))
         if not changes:
             return
@@ -393,6 +761,9 @@ class MainWindow(QMainWindow):
     def _on_property_changed(self, type_id: int, field: str, value) -> None:
         block = self.project.blocks.get(type_id)
         if block is None:
+            return
+        if block.locked and field not in ("visible", "locked"):
+            self._refresh_all()
             return
         old_val = getattr(block, field)
         if old_val == value:
@@ -408,6 +779,8 @@ class MainWindow(QMainWindow):
         for tid in type_ids:
             block = self.project.blocks.get(tid)
             if block is None:
+                continue
+            if block.locked and field not in ("visible", "locked"):
                 continue
             old_val = getattr(block, field)
             if old_val != value:
@@ -427,16 +800,49 @@ class MainWindow(QMainWindow):
     def _on_visibility_many_toggled(self, type_ids: List[int], visible: bool) -> None:
         self._on_properties_changed(type_ids, "visible", visible)
 
+    def _on_lock_toggled(self, type_id: int, locked: bool) -> None:
+        block = self.project.blocks.get(type_id)
+        if block is None or block.locked == locked:
+            return
+        self.undo_stack.push(
+            ToggleLockCommand(self.project, type_id, block.locked, locked, self._refresh_all)
+        )
+
+    def _on_lock_many_toggled(self, type_ids: List[int], locked: bool) -> None:
+        self._on_properties_changed(type_ids, "locked", locked)
+
+    def _on_solo_block(self, type_id: int) -> None:
+        changes = []
+        for tid, block in self.project.blocks.items():
+            target_vis = tid == type_id
+            if block.visible != target_vis:
+                changes.append((tid, block.visible, target_vis))
+        if changes:
+            self.undo_stack.push(SetBlocksPropertyCommand(self.project, "visible", changes, self._refresh_all))
+
+    def _on_show_all_blocks(self) -> None:
+        self._on_properties_changed(list(self.project.blocks.keys()), "visible", True)
+
+    def _on_hide_all_blocks(self) -> None:
+        self._on_properties_changed(list(self.project.blocks.keys()), "visible", False)
+
+    def _on_unlock_all_blocks(self) -> None:
+        self._on_properties_changed(list(self.project.blocks.keys()), "locked", False)
+
     def _on_delete_block(self, type_id: int) -> None:
         block = self.project.blocks.get(type_id)
-        if block is None:
+        if block is None or block.locked:
             return
         self.undo_stack.push(
             DeleteBlockCommand(self.project, block, self._set_selection_and_refresh)
         )
 
     def _on_delete_blocks(self, type_ids: List[int]) -> None:
-        blocks = [self.project.blocks[tid] for tid in type_ids if tid in self.project.blocks]
+        blocks = [
+            self.project.blocks[tid]
+            for tid in type_ids
+            if tid in self.project.blocks and not self.project.blocks[tid].locked
+        ]
         if not blocks:
             return
         if len(blocks) == 1:
@@ -447,7 +853,10 @@ class MainWindow(QMainWindow):
         )
 
     def _align_selected(self, mode: str) -> None:
-        blocks = [b for b in self._selected_blocks() if b.type_id != block_schema.BACKGROUND_ID]
+        blocks = [
+            b for b in self._selected_blocks()
+            if b.type_id != block_schema.BACKGROUND_ID and not b.locked
+        ]
         if not blocks:
             return
         if len(blocks) == 1:
@@ -497,6 +906,22 @@ class MainWindow(QMainWindow):
         if dlg.exec() and dlg.chosen_type_id is not None:
             self.undo_stack.push(
                 AddBlockCommand(self.project, dlg.chosen_type_id, self._set_selection_and_refresh)
+            )
+
+    def _on_duplicate_block(self, source_type_id: int) -> None:
+        src = self.project.blocks.get(source_type_id)
+        if src is None:
+            return
+        dlg = AddBlockDialog(self.project, self)
+        dlg.setWindowTitle(f"Duplicate '{src.name}' as...")
+        if dlg.exec() and dlg.chosen_type_id is not None:
+            self.undo_stack.push(
+                DuplicateBlockCommand(
+                    self.project,
+                    src,
+                    dlg.chosen_type_id,
+                    self._set_selection_and_refresh,
+                )
             )
 
     def _on_duplicate_frames_from(self, target_type_id: int) -> None:
