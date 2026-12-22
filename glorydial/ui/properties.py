@@ -564,6 +564,7 @@ class PropertiesPanel(QWidget):
         self.text_box.setVisible(False)
 
         self._pos_timing_mode = ""
+        self._available_width: Optional[int] = None
         self._update_pos_timing_layout(self.width())
 
         layout.addStretch(1)
@@ -575,9 +576,14 @@ class PropertiesPanel(QWidget):
         s.valueChanged.connect(self._on_spin_changed)
         return s
 
+    def update_responsive_width(self, width: int) -> None:
+        self._available_width = width
+        self._update_pos_timing_layout(width)
+
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        self._update_pos_timing_layout(event.size().width())
+        if self._available_width is None:
+            self._update_pos_timing_layout(event.size().width())
 
     def _update_pos_timing_layout(self, width: int) -> None:
         if width >= 440:
@@ -597,20 +603,10 @@ class PropertiesPanel(QWidget):
             for c in range(max_cols):
                 g.setColumnStretch(c, 0)
 
-        # Position & Timing: X / Y / Animation Speed
+        # Position & Timing: X / Y on row 0, Animation Speed on its own row
         grid = self._pos_timing_grid
         _clear_grid(grid, 6)
-        if mode == "wide":
-            grid.addWidget(self._x_label, 0, 0)
-            grid.addWidget(self.x_spin, 0, 1)
-            grid.addWidget(self._y_label, 0, 2)
-            grid.addWidget(self.y_spin, 0, 3)
-            grid.addWidget(self._anim_label, 0, 4)
-            grid.addWidget(self.anim_spin, 0, 5)
-            grid.setColumnStretch(1, 1)
-            grid.setColumnStretch(3, 1)
-            grid.setColumnStretch(5, 1)
-        elif mode == "medium":
+        if mode in ("wide", "medium"):
             grid.addWidget(self._x_label, 0, 0)
             grid.addWidget(self.x_spin, 0, 1)
             grid.addWidget(self._y_label, 0, 2)

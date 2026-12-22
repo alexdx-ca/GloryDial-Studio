@@ -7,7 +7,7 @@ import time
 from typing import List, Optional, Tuple, Union
 
 from PIL import Image, ImageSequence
-from PyQt6.QtCore import QPointF, QRectF, QSettings, QTimer, Qt
+from PyQt6.QtCore import QEvent, QPointF, QRectF, QSettings, QTimer, Qt
 from PyQt6.QtGui import QAction, QColor, QIcon, QKeySequence, QPainter, QPen, QPixmap, QPolygonF, QUndoStack
 from PyQt6.QtWidgets import (
     QDockWidget,
@@ -133,7 +133,9 @@ class MainWindow(QMainWindow):
         self.properties_panel.align_requested.connect(self._align_selected)
         self.properties_dock = QDockWidget("Properties", self)
         self.properties_dock.setObjectName("PropertiesDock")
-        self.properties_dock.setWidget(self._wrap_in_scroll_area(self.properties_panel))
+        self._properties_scroll = self._wrap_in_scroll_area(self.properties_panel)
+        self._properties_scroll.viewport().installEventFilter(self)
+        self.properties_dock.setWidget(self._properties_scroll)
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.properties_dock)
 
         self.simulation_panel = SimulationPanel()
@@ -272,6 +274,15 @@ class MainWindow(QMainWindow):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         return scroll
+
+    def eventFilter(self, obj, event) -> bool:
+        if (
+            hasattr(self, "_properties_scroll")
+            and obj is self._properties_scroll.viewport()
+            and event.type() == QEvent.Type.Resize
+        ):
+            self.properties_panel.update_responsive_width(event.size().width())
+        return super().eventFilter(obj, event)
 
     def _add_action(self, menu, text, handler, shortcut=None, icon: Optional[QIcon] = None) -> QAction:
         action = QAction(text, self)
@@ -1475,10 +1486,15 @@ class MainWindow(QMainWindow):
         self._write_to(path)
 
     def _write_to(self, path: str) -> None:
+        if not Path(path).suffix:
+            path = f"{path}.bin"
         try:
             writer.write_bin(self.project, path, self.project.compression_version)
         except ValidationError as e:
             QMessageBox.critical(self, "Cannot save", str(e))
+            return
+        except Exception as e:
+            QMessageBox.critical(self, "Cannot save", f"Failed to save watch face:\n{e}")
             return
         try:
             json_path = sidecar.save_sidecar(self.project, path)
@@ -1526,10 +1542,16 @@ class MainWindow(QMainWindow):
         path, _ = QFileDialog.getSaveFileName(self, "Export Preview", "preview.png", "PNG (*.png)")
         if not path:
             return
+        if not Path(path).suffix:
+            path = f"{path}.png"
         from ..rendering.renderer import render
 
         image = render(self.project, self.simulation_panel.state)
-        image.save(path)
+        try:
+            image.save(path)
+        except Exception as e:
+            QMessageBox.critical(self, "Export failed", f"Could not save preview image:\n{e}")
+            return
 
         preview = self.project.blocks.get(block_schema.PREVIEW_ID)
         if preview is not None:
