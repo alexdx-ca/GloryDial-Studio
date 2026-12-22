@@ -129,6 +129,7 @@ class MainWindow(QMainWindow):
         self.properties_panel.properties_changed.connect(self._on_properties_changed)
         self.properties_panel.text_config_changed.connect(self._on_text_config_changed)
         self.properties_panel.text_field_changed.connect(self._on_text_field_changed)
+        self.properties_panel.frame_text_style_changed.connect(self._on_frame_text_style_changed)
         self.properties_panel.folder_fonts_refresh_requested.connect(self._refresh_folder_fonts)
         self.properties_panel.align_requested.connect(self._align_selected)
         self.properties_dock = QDockWidget("Properties", self)
@@ -147,6 +148,7 @@ class MainWindow(QMainWindow):
 
         self.timeline_panel = TimelinePanel()
         self.timeline_panel.frame_selected.connect(self._on_frame_selected)
+        self.timeline_panel.frames_selected.connect(self._on_frames_selected)
         self.timeline_panel.import_requested.connect(self._on_frame_import)
         self.timeline_panel.replace_requested.connect(self._on_frame_replace)
         self.timeline_panel.duplicate_requested.connect(self._on_frame_duplicate)
@@ -179,7 +181,7 @@ class MainWindow(QMainWindow):
         self._add_action(file_menu, "&Save", self._on_save, QKeySequence.StandardKey.Save, icon=self._make_save_icon())
         self._add_action(file_menu, "Save &As...", self._on_save_as, QKeySequence.StandardKey.SaveAs, icon=self._make_save_as_icon())
         file_menu.addSeparator()
-        self._add_action(file_menu, "Export Preview as PNG...", self._on_export_preview, icon=self._make_export_icon())
+        self._add_action(file_menu, "Export Preview as PNG...", self._on_export_preview, "Ctrl+Shift+E", icon=self._make_export_icon())
         file_menu.addSeparator()
         self._add_action(file_menu, "&Close", self._on_close, "Ctrl+W", icon=self._make_close_icon())
         file_menu.addSeparator()
@@ -748,6 +750,9 @@ class MainWindow(QMainWindow):
                 # QGraphicsItem::setSelected() is still on the C++ stack.
                 QTimer.singleShot(0, self._reload_canvas_preserving_selection)
         self.timeline_panel.show_block(single)
+        self.properties_panel.set_selected_frames(
+            self.timeline_panel.selected_indices() if single is not None else []
+        )
 
     def _reload_canvas_preserving_selection(self) -> None:
         self.canvas.load_project(self.project, self.simulation_panel.state)
@@ -1047,6 +1052,41 @@ class MainWindow(QMainWindow):
         self.canvas.load_project(self.project, self.simulation_panel.state)
         self.canvas.select_blocks(self._selected_type_ids)
 
+    def _on_frames_selected(self, indices: List[int]) -> None:
+        self.properties_panel.set_selected_frames(indices)
+
+    def _on_frame_text_style_changed(
+        self, type_id: int, indices: List[int], field: str, value
+    ) -> None:
+        block = self.project.blocks.get(type_id)
+        if block is None or block.text_config is None:
+            return
+        valid = [i for i in indices if 0 <= i < len(block.text_config.frame_texts)]
+        if not valid:
+            return
+        new_cfg = block.text_config.copy()
+        n = len(new_cfg.frame_texts)
+        if field == "color":
+            while len(new_cfg.frame_colors) < n:
+                new_cfg.frame_colors.append(None)
+            color_str = str(value)
+            for i in valid:
+                new_cfg.frame_colors[i] = color_str
+            label = "Change frame text color"
+        elif field == "font_size":
+            while len(new_cfg.frame_sizes) < n:
+                new_cfg.frame_sizes.append(None)
+            size_int = max(1, int(value))
+            for i in valid:
+                new_cfg.frame_sizes[i] = size_int
+            label = "Change frame text size"
+        else:
+            return
+        change = self._build_text_change_tuple(block, new_cfg)
+        self.undo_stack.push(
+            SetTextConfigCommand(self.project, [change], label, self._refresh_all)
+        )
+
     def _on_frame_duplicate(self, index: int) -> None:
         self._on_frames_duplicate([index])
 
@@ -1178,10 +1218,14 @@ class MainWindow(QMainWindow):
         new_frames = list(old_frames)
         new_bit = old_bit
         new_offset = old_offset
-        use_black_bg = self.project.compression_version in (1, 2)
+        old_has_bg = bool(old_cfg and old_cfg.bg_color)
+        new_has_bg = bool(cfg_copy.bg_color)
+        use_black_bg = self.project.compression_version in (1, 2) and not new_has_bg
         if cfg_copy.enabled and cfg_copy.frame_texts:
             new_frames = render_text_frames(cfg_copy, opaque_black_bg=use_black_bg)
-            if use_black_bg:
+            if new_has_bg != old_has_bg:
+                new_bit = not new_has_bg
+            elif use_black_bg:
                 new_bit = True
             if (
                 not was_enabled
@@ -1253,6 +1297,8 @@ class MainWindow(QMainWindow):
                 cfg.font_size = int(value)
             elif field == "color":
                 cfg.color = str(value)
+            elif field == "bg_color":
+                cfg.bg_color = str(value) if value else None
             elif field == "antialias":
                 cfg.antialias = bool(value)
             elif field == "auto_size":

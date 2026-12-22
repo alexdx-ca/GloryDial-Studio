@@ -60,6 +60,7 @@ class TextLayerConfig:
     font_family: str = "Sans Serif"
     font_size: int = 32  # pixels
     color: str = "#FFFFFF"
+    bg_color: Optional[str] = None  # None = transparent, "#RRGGBB" = solid fill
     antialias: bool = True
     auto_size: bool = True
     tight_bounds: bool = False  # Ignore font line height; use rendered glyph pixel bbox
@@ -68,6 +69,18 @@ class TextLayerConfig:
     width: int = 0
     height: int = 0
     frame_texts: List[str] = field(default_factory=list)
+    frame_colors: List[Optional[str]] = field(default_factory=list)
+    frame_sizes: List[Optional[int]] = field(default_factory=list)
+
+    def effective_color(self, index: int) -> str:
+        if 0 <= index < len(self.frame_colors) and self.frame_colors[index]:
+            return str(self.frame_colors[index])
+        return self.color
+
+    def effective_size(self, index: int) -> int:
+        if 0 <= index < len(self.frame_sizes) and self.frame_sizes[index] is not None:
+            return max(1, int(self.frame_sizes[index]))
+        return max(1, int(self.font_size))
 
     def copy(self) -> "TextLayerConfig":
         return TextLayerConfig(
@@ -77,6 +90,7 @@ class TextLayerConfig:
             font_family=self.font_family,
             font_size=self.font_size,
             color=self.color,
+            bg_color=self.bg_color,
             antialias=self.antialias,
             auto_size=self.auto_size,
             tight_bounds=self.tight_bounds,
@@ -85,6 +99,8 @@ class TextLayerConfig:
             width=self.width,
             height=self.height,
             frame_texts=list(self.frame_texts),
+            frame_colors=list(self.frame_colors),
+            frame_sizes=list(self.frame_sizes),
         )
 
 

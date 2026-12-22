@@ -249,27 +249,40 @@ def render_text_frames(
     if not texts:
         return []
 
-    font = QFont(config.font_family)
-    font.setPixelSize(max(1, int(config.font_size)))
-    if not config.antialias:
-        font.setStyleStrategy(QFont.StyleStrategy.NoAntialias)
-    metrics = QFontMetrics(font)
+    def _make_font(pixel_size: int) -> QFont:
+        f = QFont(config.font_family)
+        f.setPixelSize(max(1, int(pixel_size)))
+        if not config.antialias:
+            f.setStyleStrategy(QFont.StyleStrategy.NoAntialias)
+        return f
 
-    color = QColor(config.color)
-    if not color.isValid():
-        color = QColor("#FFFFFF")
+    def _make_color(hex_color: str) -> QColor:
+        c = QColor(hex_color)
+        return c if c.isValid() else QColor("#FFFFFF")
 
     h_align = (config.h_align or "center").lower()
     v_align = (config.v_align or "middle").lower()
-    bg_color = (0, 0, 0, 255) if opaque_black_bg else (0, 0, 0, 0)
+    custom_bg_qcolor: Optional[QColor] = None
+    if config.bg_color:
+        c = QColor(config.bg_color)
+        if c.isValid():
+            custom_bg_qcolor = c
+    if custom_bg_qcolor is not None:
+        bg_color = (custom_bg_qcolor.red(), custom_bg_qcolor.green(), custom_bg_qcolor.blue(), 255)
+    else:
+        bg_color = (0, 0, 0, 255) if opaque_black_bg else (0, 0, 0, 0)
 
     if config.tight_bounds:
         cropped: List[Optional[Image.Image]] = []
         max_w = 1
         max_h = 1
-        for text in texts:
+        for i, text in enumerate(texts):
+            frame_size = config.effective_size(i)
+            font = _make_font(frame_size)
+            metrics = QFontMetrics(font)
+            color = _make_color(config.effective_color(i))
             rect = metrics.boundingRect(text)
-            pad = max(4, int(config.font_size) // 4)
+            pad = max(4, int(frame_size) // 4)
             scratch_w = max(1, max(rect.width(), metrics.horizontalAdvance(text)) + pad * 2)
             scratch_h = max(1, max(rect.height(), metrics.height()) + pad * 2)
             qimg = QImage(scratch_w, scratch_h, QImage.Format.Format_RGBA8888)
@@ -305,13 +318,22 @@ def render_text_frames(
             frames.append(Frame(canvas))
         return frames
 
-    if config.auto_size:
-        max_w = 1
-        max_h = max(1, metrics.height())
-        for text in texts:
+    per_frame_fonts: List[QFont] = []
+    per_frame_colors: List[QColor] = []
+    max_w = 1
+    max_h = 1
+    for i, text in enumerate(texts):
+        font = _make_font(config.effective_size(i))
+        color = _make_color(config.effective_color(i))
+        per_frame_fonts.append(font)
+        per_frame_colors.append(color)
+        if config.auto_size:
+            metrics = QFontMetrics(font)
             rect = metrics.boundingRect(text)
             max_w = max(max_w, rect.width(), metrics.horizontalAdvance(text))
-            max_h = max(max_h, rect.height())
+            max_h = max(max_h, metrics.height(), rect.height())
+
+    if config.auto_size:
         width, height = max_w, max_h
     else:
         width = max(1, int(config.width))
@@ -319,13 +341,16 @@ def render_text_frames(
 
     alignment = _qt_alignment(h_align, v_align)
     frames = []
-    for text in texts:
+    for i, text in enumerate(texts):
         qimg = QImage(width, height, QImage.Format.Format_RGBA8888)
-        qimg.fill(Qt.GlobalColor.black if opaque_black_bg else Qt.GlobalColor.transparent)
+        if custom_bg_qcolor is not None:
+            qimg.fill(custom_bg_qcolor)
+        else:
+            qimg.fill(Qt.GlobalColor.black if opaque_black_bg else Qt.GlobalColor.transparent)
         painter = QPainter(qimg)
         painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, bool(config.antialias))
-        painter.setFont(font)
-        painter.setPen(color)
+        painter.setFont(per_frame_fonts[i])
+        painter.setPen(per_frame_colors[i])
         painter.drawText(0, 0, width, height, alignment, text)
         painter.end()
         frames.append(Frame(_qimage_to_pil_rgba(qimg)))

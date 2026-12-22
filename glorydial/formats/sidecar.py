@@ -39,6 +39,7 @@ def _serialize_text_config(cfg: TextLayerConfig) -> Dict[str, Any]:
         "font_family": cfg.font_family,
         "font_size": cfg.font_size,
         "color": cfg.color,
+        "bg_color": cfg.bg_color,
         "antialias": cfg.antialias,
         "auto_size": cfg.auto_size,
         "tight_bounds": cfg.tight_bounds,
@@ -47,10 +48,16 @@ def _serialize_text_config(cfg: TextLayerConfig) -> Dict[str, Any]:
         "width": cfg.width,
         "height": cfg.height,
         "frame_texts": list(cfg.frame_texts),
+        "frame_colors": list(cfg.frame_colors),
+        "frame_sizes": list(cfg.frame_sizes),
     }
 
 
 def _deserialize_text_config(raw: Dict[str, Any]) -> TextLayerConfig:
+    raw_colors = raw.get("frame_colors", [])
+    frame_colors = [str(c) if c else None for c in raw_colors] if isinstance(raw_colors, list) else []
+    raw_sizes = raw.get("frame_sizes", [])
+    frame_sizes = [int(s) if s is not None else None for s in raw_sizes] if isinstance(raw_sizes, list) else []
     return TextLayerConfig(
         enabled=bool(raw.get("enabled", False)),
         font_source=str(raw.get("font_source", "system")),
@@ -58,6 +65,7 @@ def _deserialize_text_config(raw: Dict[str, Any]) -> TextLayerConfig:
         font_family=str(raw.get("font_family", "Sans Serif")),
         font_size=int(raw.get("font_size", 32)),
         color=str(raw.get("color", "#FFFFFF")),
+        bg_color=str(raw["bg_color"]) if raw.get("bg_color") else None,
         antialias=bool(raw.get("antialias", True)),
         auto_size=bool(raw.get("auto_size", True)),
         tight_bounds=bool(raw.get("tight_bounds", False)),
@@ -66,6 +74,8 @@ def _deserialize_text_config(raw: Dict[str, Any]) -> TextLayerConfig:
         width=int(raw.get("width", 0)),
         height=int(raw.get("height", 0)),
         frame_texts=[str(t) for t in raw.get("frame_texts", [])],
+        frame_colors=frame_colors,
+        frame_sizes=frame_sizes,
     )
 
 
@@ -193,7 +203,7 @@ def load_sidecar(project: Project, bin_path: str) -> bool:
             continue
         cfg = _deserialize_text_config(raw)
         block.text_config = cfg
-        use_black_bg = project.compression_version in (1, 2)
+        use_black_bg = project.compression_version in (1, 2) and not cfg.bg_color
         if cfg.enabled and cfg.frame_texts:
             block.frames = render_text_frames(cfg, opaque_black_bg=use_black_bg)
             if use_black_bg:

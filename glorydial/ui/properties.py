@@ -217,6 +217,7 @@ class PropertiesPanel(QWidget):
     properties_changed = pyqtSignal(list, str, object)  # list[int], field name, value
     text_config_changed = pyqtSignal(int, object)  # type_id, TextLayerConfig
     text_field_changed = pyqtSignal(list, str, object)  # list[int], field name, value
+    frame_text_style_changed = pyqtSignal(int, list, str, object)  # type_id, frame_indices, field, value
     folder_fonts_refresh_requested = pyqtSignal()
     align_requested = pyqtSignal(str)  # "left", "center_h", "right", "top", "center_v", "bottom"
 
@@ -226,7 +227,9 @@ class PropertiesPanel(QWidget):
         self._block: Optional[Block] = None
         self._blocks: List[Block] = []
         self._type_ids: List[int] = []
+        self._selected_frame_indices: List[int] = []
         self._text_color: str = "#FFFFFF"
+        self._text_bg_color: Optional[str] = None
         self._bg_color: Optional[str] = None
         self._last_font_source: str = "system"
         self._last_font_file: str = ""
@@ -529,6 +532,22 @@ class PropertiesPanel(QWidget):
         self.text_color_btn.clicked.connect(self._on_pick_text_color)
         form5.addRow("Size", size_color_row)
 
+        text_bg_row = QWidget()
+        text_bg_layout = QHBoxLayout(text_bg_row)
+        text_bg_layout.setContentsMargins(0, 0, 0, 0)
+        text_bg_layout.setSpacing(4)
+        self.text_bg_color_btn = QPushButton("Transparent")
+        self.text_bg_color_btn.setObjectName("TextBgColorButton")
+        self.text_bg_color_btn.clicked.connect(self._on_pick_text_bg_color)
+        self.text_bg_color_clear_btn = QPushButton("×")
+        self.text_bg_color_clear_btn.setObjectName("TextBgColorClearButton")
+        self.text_bg_color_clear_btn.setFixedWidth(28)
+        self.text_bg_color_clear_btn.setToolTip("Clear background color (transparent)")
+        self.text_bg_color_clear_btn.clicked.connect(self._on_clear_text_bg_color)
+        text_bg_layout.addWidget(self.text_bg_color_btn, 1)
+        text_bg_layout.addWidget(self.text_bg_color_clear_btn)
+        form5.addRow("Background", text_bg_row)
+
         sizing_checks_row = QWidget()
         self._sizing_checks_grid = QGridLayout(sizing_checks_row)
         self._sizing_checks_grid.setContentsMargins(0, 0, 0, 0)
@@ -809,7 +828,49 @@ class PropertiesPanel(QWidget):
             self._text_color = color.name().upper()
             self._last_text_color = self._text_color
             self._update_color_button()
-            self._emit_text_field_or_full("color", self._text_color)
+            if (
+                len(self._blocks) == 1
+                and self._type_id is not None
+                and self._selected_frame_indices
+            ):
+                self.frame_text_style_changed.emit(
+                    self._type_id,
+                    list(self._selected_frame_indices),
+                    "color",
+                    self._text_color,
+                )
+            else:
+                self._emit_text_field_or_full("color", self._text_color)
+
+    def _on_pick_text_bg_color(self) -> None:
+        if not self._type_ids:
+            return
+        initial = QColor(self._text_bg_color) if self._text_bg_color else QColor("#FFFFFF")
+        color = QColorDialog.getColor(initial, self, "Select text background color")
+        if color.isValid():
+            self._text_bg_color = color.name().upper()
+            self._update_text_bg_color_button()
+            self._emit_text_field_or_full("bg_color", self._text_bg_color)
+
+    def _on_clear_text_bg_color(self) -> None:
+        if not self._type_ids or self._text_bg_color is None:
+            return
+        self._text_bg_color = None
+        self._update_text_bg_color_button()
+        self._emit_text_field_or_full("bg_color", None)
+
+    def _update_text_bg_color_button(self) -> None:
+        enabled = self.text_enabled_check.checkState() != Qt.CheckState.Unchecked
+        if self._text_bg_color:
+            self.text_bg_color_btn.setText(self._text_bg_color)
+            self.text_bg_color_btn.setStyleSheet(
+                f"background-color: {self._text_bg_color}; color: {'#000000' if QColor(self._text_bg_color).lightness() > 128 else '#FFFFFF'};"
+            )
+            self.text_bg_color_clear_btn.setEnabled(enabled)
+        else:
+            self.text_bg_color_btn.setText("Transparent")
+            self.text_bg_color_btn.setStyleSheet("")
+            self.text_bg_color_clear_btn.setEnabled(False)
 
     def _on_text_enabled_changed(self, state: int) -> None:
         if self._updating or not self._blocks or state == Qt.CheckState.PartiallyChecked.value:
@@ -843,7 +904,19 @@ class PropertiesPanel(QWidget):
         if self._updating or not self._blocks:
             return
         self._last_font_size = value
-        self._emit_text_field_or_full("font_size", value)
+        if (
+            len(self._blocks) == 1
+            and self._type_id is not None
+            and self._selected_frame_indices
+        ):
+            self.frame_text_style_changed.emit(
+                self._type_id,
+                list(self._selected_frame_indices),
+                "font_size",
+                value,
+            )
+        else:
+            self._emit_text_field_or_full("font_size", value)
 
     def _on_text_antialias_changed(self, state: int) -> None:
         if self._updating or not self._blocks or state == Qt.CheckState.PartiallyChecked.value:
@@ -989,6 +1062,7 @@ class PropertiesPanel(QWidget):
             self.text_folder_refresh_btn,
             self.text_size_spin,
             self.text_color_btn,
+            self.text_bg_color_btn,
             self.text_antialias_check,
             self.text_auto_size_check,
             self.text_tight_bounds_check,
@@ -997,6 +1071,7 @@ class PropertiesPanel(QWidget):
         ):
             w.setEnabled(enabled)
         self.text_folder_font_combo.setEnabled(enabled and bool(self._folder_fonts))
+        self.text_bg_color_clear_btn.setEnabled(enabled and bool(self._text_bg_color))
         self.text_width_spin.setEnabled(enabled and not auto_size)
         self.text_height_spin.setEnabled(enabled and not auto_size)
 
@@ -1056,6 +1131,7 @@ class PropertiesPanel(QWidget):
             font_family=font_family,
             font_size=self.text_size_spin.value(),
             color=self._text_color,
+            bg_color=self._text_bg_color,
             antialias=self.text_antialias_check.isChecked(),
             auto_size=auto_size,
             tight_bounds=self.text_tight_bounds_check.isChecked(),
@@ -1064,6 +1140,8 @@ class PropertiesPanel(QWidget):
             width=cfg_width,
             height=cfg_height,
             frame_texts=texts,
+            frame_colors=list(existing.frame_colors) if existing is not None else [],
+            frame_sizes=list(existing.frame_sizes) if existing is not None else [],
         )
         self.text_config_changed.emit(self._type_id, cfg)
 
@@ -1115,9 +1193,41 @@ class PropertiesPanel(QWidget):
         else:
             self.align_to_selection_radio.setChecked(True)
 
+    def set_selected_frames(self, indices: List[int]) -> None:
+        """Update selected frame indices for per-frame text color/size editing."""
+        self._selected_frame_indices = sorted(i for i in indices if i >= 0)
+        if len(self._blocks) != 1 or self._block is None or self._block.text_config is None:
+            return
+        cfg = self._block.text_config
+        was_updating = self._updating
+        self._updating = True
+        try:
+            if self._selected_frame_indices:
+                sizes = [cfg.effective_size(i) for i in self._selected_frame_indices]
+                self._set_spin_mixed(self.text_size_spin, sizes)
+                colors = [cfg.effective_color(i) for i in self._selected_frame_indices]
+                self._text_color = colors[0]
+                if len(set(colors)) > 1:
+                    self.text_color_btn.setToolTip(
+                        "Mixed colors across selected frames — editing applies to selected frames"
+                    )
+                else:
+                    self.text_color_btn.setToolTip("")
+            else:
+                self._set_spin_mixed(self.text_size_spin, [max(1, cfg.font_size)])
+                self._text_color = cfg.color or "#FFFFFF"
+                self.text_color_btn.setToolTip("")
+            self._update_color_button()
+        finally:
+            self._updating = was_updating
+
     def show_blocks(self, blocks: List[Block]) -> None:
         self._updating = True
         try:
+            prev_type_id = self._type_id if len(self._blocks) == 1 else None
+            new_type_id = blocks[0].type_id if len(blocks) == 1 else None
+            if new_type_id != prev_type_id:
+                self._selected_frame_indices = []
             self._blocks = list(blocks)
             self._type_ids = [b.type_id for b in blocks]
             self._update_align_target_controls(len(blocks))
@@ -1180,6 +1290,7 @@ class PropertiesPanel(QWidget):
                             self.text_font_combo.setCurrentFont(QFont(self._last_font_family))
                         self._set_spin_mixed(self.text_size_spin, [max(1, self._last_font_size)])
                         self._text_color = self._last_text_color
+                        self._text_bg_color = None
                         self._set_tristate_check(self.text_antialias_check, [self._last_text_antialias])
                         self._set_tristate_check(self.text_auto_size_check, [True])
                         self._set_tristate_check(self.text_tight_bounds_check, [self._last_text_tight_bounds])
@@ -1197,6 +1308,7 @@ class PropertiesPanel(QWidget):
                             self.text_font_combo.setCurrentFont(QFont(cfg.font_family))
                         self._set_spin_mixed(self.text_size_spin, [max(1, cfg.font_size)])
                         self._text_color = cfg.color or "#FFFFFF"
+                        self._text_bg_color = cfg.bg_color
                         self._set_tristate_check(self.text_antialias_check, [cfg.antialias])
                         self._set_tristate_check(self.text_auto_size_check, [cfg.auto_size])
                         self._set_tristate_check(self.text_tight_bounds_check, [cfg.tight_bounds])
@@ -1209,6 +1321,7 @@ class PropertiesPanel(QWidget):
                             self._set_spin_mixed(self.text_width_spin, [max(1, cfg.width or block.width or 40)])
                             self._set_spin_mixed(self.text_height_spin, [max(1, cfg.height or block.height or 40)])
                     self._update_color_button()
+                    self._update_text_bg_color_button()
                     self._update_text_controls_enabled()
                 return
 
@@ -1268,6 +1381,9 @@ class PropertiesPanel(QWidget):
                 colors = [c.color or "#FFFFFF" for c in cfgs] if cfgs else [self._last_text_color]
                 self._text_color = colors[0]
                 self._update_color_button()
+
+                self._text_bg_color = first_cfg.bg_color if first_cfg else None
+                self._update_text_bg_color_button()
 
                 aa_vals = [c.antialias for c in cfgs] if cfgs else [self._last_text_antialias]
                 self._set_tristate_check(self.text_antialias_check, aa_vals)

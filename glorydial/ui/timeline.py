@@ -150,6 +150,7 @@ class FrameListWidget(QListWidget):
 
 class TimelinePanel(QWidget):
     frame_selected = pyqtSignal(int)
+    frames_selected = pyqtSignal(list)  # list[int] sorted selected frame indices
     import_requested = pyqtSignal(str)  # file path -> append as new frame
     replace_requested = pyqtSignal(int, str)  # index, file path
     duplicate_requested = pyqtSignal(int)
@@ -223,6 +224,9 @@ class TimelinePanel(QWidget):
         self.play_btn.setText("■ Stop" if checked else "▶ Play")
         self.play_toggled.emit(checked)
 
+    def selected_indices(self) -> List[int]:
+        return self._selected_indices()
+
     def _selected_indices(self) -> List[int]:
         return self.list.selected_indices()
 
@@ -246,6 +250,8 @@ class TimelinePanel(QWidget):
         self.export_btn.setEnabled(has_single)
 
     def show_block(self, block: Optional[Block]) -> None:
+        prev_block = self._block
+        prev_selected = self._selected_indices()
         self._block = block
         self.list.blockSignals(True)
         self.list.clear()
@@ -290,13 +296,18 @@ class TimelinePanel(QWidget):
             for i, frame in enumerate(block.frames):
                 item = QListWidgetItem(QIcon(_pil_to_icon(frame.image)), str(i))
                 self.list.addItem(item)
+        if prev_block is not None and prev_block.type_id == block.type_id and prev_selected:
+            for idx in prev_selected:
+                if 0 <= idx < self.list.count():
+                    self.list.item(idx).setSelected(True)
         self.list.blockSignals(False)
         self._update_buttons()
 
     def _on_selection_changed(self) -> None:
         self._update_buttons()
-        idx = self._current_index()
-        self.frame_selected.emit(idx if idx is not None else -1)
+        indices = self._selected_indices()
+        self.frame_selected.emit(indices[0] if indices else -1)
+        self.frames_selected.emit(indices)
 
     def _on_frames_reordered(self, indices: List[int], target: int) -> None:
         self.reorder_requested.emit(indices, target)

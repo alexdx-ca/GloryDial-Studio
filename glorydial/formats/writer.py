@@ -110,8 +110,12 @@ def _is_enabled_text_layer(block: Block) -> bool:
     return block.text_config is not None and block.text_config.enabled
 
 
+def _is_transparent_text_layer(block: Block) -> bool:
+    return _is_enabled_text_layer(block) and not block.text_config.bg_color
+
+
 def _pack_v1_or_v2_frame(image, block: Block, version: int) -> bytes:
-    if _is_enabled_text_layer(block):
+    if _is_transparent_text_layer(block):
         image = _composite_on_black(image)
     raw = rgb565.pack_big_endian(image)
     if version == 1:
@@ -205,7 +209,7 @@ def compile_bin(project: Project, version: int) -> bytes:
 
         black_is_transparent = (
             True
-            if version in (1, 2) and _is_enabled_text_layer(block)
+            if version in (1, 2) and _is_transparent_text_layer(block)
             else block.black_is_transparent
         )
         desc = desc_mod.BlockDescriptor(
