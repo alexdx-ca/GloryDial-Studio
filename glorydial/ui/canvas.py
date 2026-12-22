@@ -26,6 +26,7 @@ from PyQt6.QtWidgets import (
     QGraphicsView,
 )
 
+from ..model import block_schema
 from ..model.block import Block, Project
 from ..rendering import hands as hands_mod
 from ..rendering import renderer as renderer_mod
@@ -121,6 +122,17 @@ class WatchCanvasScene(QGraphicsScene):
                 z += 1
                 self.addItem(item)
                 self.items_by_block[block.type_id] = item
+
+            preview = project.blocks.get(block_schema.PREVIEW_ID)
+            if preview is not None and preview.visible and preview.frames:
+                item = BlockItem(preview.type_id, movable=not preview.locked, selectable=not preview.locked)
+                composite = self._composite_display_images(preview, sim)
+                if composite is not None:
+                    item.setPixmap(pil_to_qpixmap(composite))
+                    item.setPos(preview.x, preview.y)
+                    item.setZValue(z)
+                    self.addItem(item)
+                    self.items_by_block[preview.type_id] = item
         finally:
             self.rebuilding = False
 

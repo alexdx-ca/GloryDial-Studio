@@ -477,9 +477,10 @@ class LayersPanel(QWidget):
         try:
             self.tree.clear()
             dim_brush = QBrush(QColor("#747784"))
-            for block in project.ordered_blocks_for_compile():
+            for block in project.layer_panel_blocks():
                 total += 1
-                if not block.visible:
+                is_preview = block.type_id == block_schema.PREVIEW_ID
+                if not block.visible and not is_preview:
                     hidden_count += 1
                 if block.locked:
                     locked_count += 1
@@ -490,11 +491,20 @@ class LayersPanel(QWidget):
                 item.setData(COL_NAME, _ROLE_VISIBLE, block.visible)
                 item.setData(COL_NAME, _ROLE_LOCKED, block.locked)
 
-                item.setIcon(COL_VISIBLE, self._icon_eye_on if block.visible else self._icon_eye_off)
-                item.setToolTip(
-                    COL_VISIBLE,
-                    "Visible — click to hide (excluded from .bin)" if block.visible else "Hidden — click to show",
-                )
+                if is_preview:
+                    item.setIcon(COL_VISIBLE, self._icon_eye_on if block.visible else self._icon_eye_off)
+                    item.setToolTip(
+                        COL_VISIBLE,
+                        "Preview shown on top of canvas — click to hide (always saved to .bin)"
+                        if block.visible
+                        else "Preview hidden from canvas — click to show on top (always saved to .bin)",
+                    )
+                else:
+                    item.setIcon(COL_VISIBLE, self._icon_eye_on if block.visible else self._icon_eye_off)
+                    item.setToolTip(
+                        COL_VISIBLE,
+                        "Visible — click to hide (excluded from .bin)" if block.visible else "Hidden — click to show",
+                    )
                 item.setIcon(COL_LOCKED, self._icon_lock_on if block.locked else self._icon_lock_off)
                 item.setToolTip(
                     COL_LOCKED,

@@ -229,6 +229,7 @@ class Project:
             arrow_full_length=defaults.arrow_full_length,
             arrow_length_to_center=defaults.arrow_length_to_center,
             arrow_width=defaults.arrow_width,
+            visible=(type_id != block_schema.PREVIEW_ID),
         )
         self.blocks[type_id] = blk
         return blk
@@ -262,6 +263,21 @@ class Project:
         non_hands = sorted((b for b in self.blocks.values() if not b.is_hand and b.type_id not in block_schema.RENDER_SKIP_IDS), key=lambda b: b.type_id)
         hands = sorted((b for b in self.blocks.values() if b.is_hand), key=lambda b: b.type_id)
         return non_hands + hands
+
+    def layer_panel_blocks(self) -> List[Block]:
+        """Display order for the Layers panel (top-to-bottom):
+        Preview at the very top (not drawn on the live canvas), then
+        front-to-back canvas stacking (hands desc, non-hands desc),
+        then Background at the bottom."""
+        out: List[Block] = []
+        preview = self.blocks.get(block_schema.PREVIEW_ID)
+        if preview is not None:
+            out.append(preview)
+        out.extend(reversed(self.render_order_blocks()))
+        bg = self.background_block()
+        if bg is not None:
+            out.append(bg)
+        return out
 
     def background_block(self) -> Optional[Block]:
         return self.blocks.get(block_schema.BACKGROUND_ID)

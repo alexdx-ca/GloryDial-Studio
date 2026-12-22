@@ -179,7 +179,9 @@ class MainWindow(QMainWindow):
         file_menu.addSeparator()
         self._add_action(file_menu, "Export Preview as PNG...", self._on_export_preview, icon=self._make_export_icon())
         file_menu.addSeparator()
-        self._add_action(file_menu, "E&xit", self.close, icon=self._make_exit_icon())
+        self._add_action(file_menu, "&Close", self._on_close, "Ctrl+W", icon=self._make_close_icon())
+        file_menu.addSeparator()
+        self._add_action(file_menu, "E&xit", self.close, "Ctrl+Q", icon=self._make_exit_icon())
 
         edit_menu = menu.addMenu("&Edit")
         undo_action = self.undo_stack.createUndoAction(self, "&Undo")
@@ -482,6 +484,33 @@ class MainWindow(QMainWindow):
         # Upward export arrow
         painter.drawLine(QPointF(8.0, 10.2), QPointF(8.0, 2.5))
         painter.drawPolyline(QPolygonF([QPointF(5.0, 5.5), QPointF(8.0, 2.5), QPointF(11.0, 5.5)]))
+        painter.end()
+        return QIcon(pixmap)
+
+    def _make_close_icon(self, size: int = 16) -> QIcon:
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        color = QColor("#e0e0e0")
+        painter.setPen(QPen(color, 1.3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        # Page outline with folded top-right corner (matching _make_new_icon)
+        painter.drawPolygon(
+            QPolygonF([
+                QPointF(3.5, 2.0),
+                QPointF(9.5, 2.0),
+                QPointF(12.5, 5.0),
+                QPointF(12.5, 14.0),
+                QPointF(3.5, 14.0),
+            ])
+        )
+        painter.drawPolyline(
+            QPolygonF([QPointF(9.5, 2.0), QPointF(9.5, 5.0), QPointF(12.5, 5.0)])
+        )
+        # Small 'x' centered inside the page
+        painter.drawLine(QPointF(6.2, 7.7), QPointF(9.8, 11.3))
+        painter.drawLine(QPointF(9.8, 7.7), QPointF(6.2, 11.3))
         painter.end()
         return QIcon(pixmap)
 
@@ -1388,6 +1417,18 @@ class MainWindow(QMainWindow):
         self._refresh_all()
         self._update_window_title()
 
+    def _on_close(self) -> None:
+        if not self._confirm_discard_changes():
+            return
+        self.project = self._make_blank_project()
+        self.current_path = None
+        self._selected_type_ids = []
+        self.undo_stack.clear()
+        self.undo_stack.setClean()
+        self._refresh_folder_fonts()
+        self._refresh_all()
+        self._update_window_title()
+
     def _on_open(self) -> None:
         if not self._confirm_discard_changes():
             return
@@ -1489,6 +1530,21 @@ class MainWindow(QMainWindow):
 
         image = render(self.project, self.simulation_panel.state)
         image.save(path)
+
+        preview = self.project.blocks.get(block_schema.PREVIEW_ID)
+        if preview is not None:
+            old_frames = list(preview.frames)
+            new_frames = [Frame(image.copy())]
+            self.undo_stack.push(
+                ReplaceFramesCommand(
+                    self.project,
+                    preview.type_id,
+                    old_frames,
+                    new_frames,
+                    "Update Preview frame",
+                    self._refresh_all,
+                )
+            )
 
     def _on_device_manager(self) -> None:
         dlg = DeviceManagerDialog(self.device_db, self)
