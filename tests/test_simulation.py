@@ -139,6 +139,35 @@ def test_days_of_week_simulation_respects_weekday_monday_frame():
     assert resolve_display_frame_indices(block, sun) == [6]
 
 
+def test_days_of_week_simulation_multi_language_banks():
+    block = _digit_pool_block(block_schema.block_id("DaysOfWeek"), n_frames=14)
+    # 2026-01-04 is Sunday, 2026-01-05 is Monday, 2026-01-06 is Tuesday, 2026-01-10 is Saturday
+    sun = SimState(dt=datetime(2026, 1, 4))
+    mon = SimState(dt=datetime(2026, 1, 5))
+    tue = SimState(dt=datetime(2026, 1, 6))
+    sat = SimState(dt=datetime(2026, 1, 10))
+
+    # Second language bank (frames 7..13) with SUN=7, MON=8, ..., SAT=13
+    block.weekday_monday_frame = 8
+    assert resolve_display_frame_indices(block, sun) == [7]
+    assert resolve_display_frame_indices(block, mon) == [8]
+    assert resolve_display_frame_indices(block, tue) == [9]
+    assert resolve_display_frame_indices(block, sat) == [13]
+
+    # Second language bank (frames 7..13) with MON=7, ..., SAT=12, SUN=13
+    block.weekday_monday_frame = 7
+    assert resolve_display_frame_indices(block, mon) == [7]
+    assert resolve_display_frame_indices(block, tue) == [8]
+    assert resolve_display_frame_indices(block, sat) == [12]
+    assert resolve_display_frame_indices(block, sun) == [13]
+
+    # Arbitrary wrap within second bank (MON=13 -> TUE=7, SUN=12)
+    block.weekday_monday_frame = 13
+    assert resolve_display_frame_indices(block, mon) == [13]
+    assert resolve_display_frame_indices(block, tue) == [7]
+    assert resolve_display_frame_indices(block, sun) == [12]
+
+
 def test_weekday_monday_frame_ui_and_sidecar(tmp_path):
     import os
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -161,6 +190,15 @@ def test_weekday_monday_frame_ui_and_sidecar(tmp_path):
     panel.property_changed.connect(lambda tid, field, val: emitted.append((tid, field, val)))
     panel.weekday_monday_spin.setValue(0)
     assert emitted == [(dow.type_id, "weekday_monday_frame", 0)]
+
+    # With 14 frames (e.g., two languages 0..6 and 7..13), spinbox allows 0..13
+    for _ in range(14):
+        dow.frames.append(Frame(Image.new("RGBA", (10, 10))))
+    panel.show_block(dow)
+    assert panel.weekday_monday_spin.minimum() == 0
+    assert panel.weekday_monday_spin.maximum() == 13
+    panel.weekday_monday_spin.setValue(8)
+    assert emitted[-1] == (dow.type_id, "weekday_monday_frame", 8)
 
     panel.show_block(hrs)
     assert panel.weekday_box.isHidden()

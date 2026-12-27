@@ -1299,6 +1299,9 @@ class PropertiesPanel(QWidget):
                 is_weekday = block.name == "DaysOfWeek"
                 self.weekday_box.setVisible(is_weekday)
                 if is_weekday:
+                    max_frame = (block.images_count - 1) if block.images_count > 0 else 6
+                    max_frame = max(max_frame, block.weekday_monday_frame)
+                    self.weekday_monday_spin.setRange(0, max(0, max_frame))
                     self._set_spin_mixed(self.weekday_monday_spin, [block.weekday_monday_frame])
 
                 can_text = supports_text_rendering(block.name) or block.text_config is not None
@@ -1383,6 +1386,11 @@ class PropertiesPanel(QWidget):
             all_weekday = all(b.name == "DaysOfWeek" for b in blocks)
             self.weekday_box.setVisible(all_weekday)
             if all_weekday:
+                max_frame = max(
+                    (b.images_count - 1 if b.images_count > 0 else 6) for b in blocks
+                )
+                max_frame = max(max_frame, *(b.weekday_monday_frame for b in blocks))
+                self.weekday_monday_spin.setRange(0, max(0, max_frame))
                 self._set_spin_mixed(self.weekday_monday_spin, [b.weekday_monday_frame for b in blocks])
 
             text_blocks = [b for b in blocks if supports_text_rendering(b.name) or b.text_config is not None]

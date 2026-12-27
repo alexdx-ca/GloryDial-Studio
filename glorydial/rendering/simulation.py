@@ -137,7 +137,7 @@ _RESOLVERS = {
     "MonthOnesDigits": lambda b, s: _digit(s.dt.month, 0),
     "DayTensDigits": lambda b, s: _digit(s.dt.day, 1),
     "DayOnesDigits": lambda b, s: _digit(s.dt.day, 0),
-    "DaysOfWeek": lambda b, s: (s.dt.weekday() + b.weekday_monday_frame) % 7,
+    "DaysOfWeek": lambda b, s: _days_of_week_frame(b, s),
     "YearThousandsDigits": lambda b, s: _digit(s.dt.year, 3),
     "YearHundredsDigits": lambda b, s: _digit(s.dt.year, 2),
     "YearTensDigits": lambda b, s: _digit(s.dt.year, 1),
@@ -201,6 +201,12 @@ _COMPOUND_VALUE_RESOLVERS = {
     "BatteryChargeDigits": lambda b, s: s.battery_percent,
     "KilometresDigits": lambda b, s: int(round(s.distance_km * 100)),
 }
+
+
+def _days_of_week_frame(block: Block, sim: SimState) -> int:
+    monday = max(0, int(block.weekday_monday_frame))
+    bank_start = (monday // 7) * 7
+    return bank_start + ((sim.dt.weekday() + (monday % 7)) % 7)
 
 
 def _battery_frame(block: Block, sim: SimState) -> int:
