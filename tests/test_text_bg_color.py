@@ -48,7 +48,7 @@ def test_render_text_frames_solid_bg_with_black_text():
         # Corner pixel must be opaque yellow background
         assert img.getpixel((0, 0)) == (255, 255, 0, 255)
         # Must contain opaque black text pixels
-        pixels = list(img.getdata())
+        pixels = list(getattr(img, "get_flattened_data", img.getdata)())
         assert (0, 0, 0, 255) in pixels
         # Every pixel must be fully opaque
         assert all(p[3] == 255 for p in pixels)

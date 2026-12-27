@@ -53,7 +53,8 @@ def test_render_text_frames_applies_per_frame_color_and_size():
     assert frames[0].height == frames[1].height
 
     def _avg_rgb(img):
-        px = [p for p in img.getdata() if p[3] > 128]
+        pixels = getattr(img, "get_flattened_data", img.getdata)()
+        px = [p for p in pixels if p[3] > 128]
         assert px
         return (
             sum(p[0] for p in px) / len(px),

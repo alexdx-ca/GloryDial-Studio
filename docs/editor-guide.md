@@ -99,7 +99,7 @@ Detailed reference for editor behavior, panels, font/text rendering, file persis
 * Supports multi-selection (`Ctrl+Click`, `Shift+Click`, `Ctrl+A`) for batch **Delete** and **Duplicate** (from another block, undoable).
 * Selecting a frame previews it on the canvas when not in live mode; use the **▶ Play** / **■ Stop** button to preview the selected layer's animation at its calibrated speed.
 * Buttons are automatically enabled/disabled based on whether a block or frame is selected, and all buttons include tooltips.
-* When **Use font rendering** is enabled on a layer, a text field appears directly under each frame thumbnail so you can customize the rendered text per frame.
+* When **Use font rendering** is enabled on a layer, a text field appears directly under each frame thumbnail so you can customize the rendered text per frame, and selecting one or more frames lets you override **Size** and **Color** for just those frames in **Properties**.
 
 ---
 
@@ -124,6 +124,7 @@ Controls are grouped side by side for a compact layout:
   * Unticking **Auto size** restores the previously stored manual values.
 * Enabling **Fit to glyph pixels (ignore line height)** crops each rendered glyph to its actual non-empty pixel bounds instead of using the font's full line height before aligning it inside the auto or manual frame dimensions.
 * The last used font source, font, size, color, anti-aliasing, tight-bounds, and alignment settings are remembered and pre-filled when switching to another text-capable layer that does not yet have font settings configured.
+* **Per-frame color & size overrides:** With one or more frames selected in the **Frames** panel, **Size** and **Color** in **Properties** show and edit those selected frames' overrides (with mixed-value indication when selected frames differ, undoable/redoable). Deselecting all frames returns **Properties** to editing the layer defaults while preserving existing per-frame overrides.
 
 ### V1 / V2 Compilation Behavior
 * When compiling to **V1/V2** (RGB565 without alpha):
@@ -175,7 +176,7 @@ Controls are grouped side by side for a compact layout:
 ### Save / Save As & Sidecar `.json`
 * If the chosen filename has no extension when saving a watch face (**Save** / **Save As**), `.bin` is appended automatically, and write errors are shown in a dialog instead of crashing.
 * Saving writes both `<name>.bin` (rendered raster frames for visible layers) and `<name>.json` alongside it. The sidecar `.json` persists:
-  * Font/text layer settings and per-frame text
+  * Font/text layer settings, per-frame text, and per-frame color/size overrides
   * Frameless `Background` color
   * `weekday_monday_frame`
   * Hidden layers excluded from `.bin`
