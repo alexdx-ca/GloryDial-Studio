@@ -386,6 +386,23 @@ class PropertiesPanel(QWidget):
         form4.addRow(digit_hint)
         layout.addWidget(self.digit_box)
 
+        self.weekday_box = QGroupBox("Weekday frames (preview only)")
+        form_weekday = QFormLayout(self.weekday_box)
+        form_weekday.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        self.weekday_monday_spin = self._make_spin(0, 6)
+        self.weekday_monday_spin.setObjectName("WeekdayMondayFrameSpin")
+        form_weekday.addRow("Monday is at frame", self.weekday_monday_spin)
+        weekday_hint = QLabel(
+            "The file format doesn't record which day starts the\n"
+            "week - compare against the Frames strip below and\n"
+            "adjust if weekdays look shifted. This only affects\n"
+            "the live preview, never the saved .bin."
+        )
+        weekday_hint.setStyleSheet("color: #9a9ba3; font-size: 11px;")
+        weekday_hint.setWordWrap(True)
+        form_weekday.addRow(weekday_hint)
+        layout.addWidget(self.weekday_box)
+
         self.text_box = QGroupBox("Font / Text layer")
         form5 = QFormLayout(self.text_box)
         form5.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
@@ -768,6 +785,7 @@ class PropertiesPanel(QWidget):
             self.arrow_center_spin: "arrow_length_to_center",
             self.arrow_width_spin: "arrow_width",
             self.digit_offset_spin: "digit_glyph_offset",
+            self.weekday_monday_spin: "weekday_monday_frame",
         }
         field = mapping.get(sender)
         if field:
@@ -1239,6 +1257,8 @@ class PropertiesPanel(QWidget):
                 self.subtitle.setText("")
                 self.bg_color_label.setVisible(False)
                 self.bg_color_row.setVisible(False)
+                self.digit_box.setVisible(False)
+                self.weekday_box.setVisible(False)
                 self.text_box.setVisible(False)
                 self.setEnabled(False)
                 return
@@ -1275,6 +1295,11 @@ class PropertiesPanel(QWidget):
                 self.digit_box.setVisible(is_compound)
                 if is_compound:
                     self._set_spin_mixed(self.digit_offset_spin, [block.digit_glyph_offset])
+
+                is_weekday = block.name == "DaysOfWeek"
+                self.weekday_box.setVisible(is_weekday)
+                if is_weekday:
+                    self._set_spin_mixed(self.weekday_monday_spin, [block.weekday_monday_frame])
 
                 can_text = supports_text_rendering(block.name) or block.text_config is not None
                 self.text_box.setVisible(can_text)
@@ -1354,6 +1379,11 @@ class PropertiesPanel(QWidget):
             self.digit_box.setVisible(all_compound)
             if all_compound:
                 self._set_spin_mixed(self.digit_offset_spin, [b.digit_glyph_offset for b in blocks])
+
+            all_weekday = all(b.name == "DaysOfWeek" for b in blocks)
+            self.weekday_box.setVisible(all_weekday)
+            if all_weekday:
+                self._set_spin_mixed(self.weekday_monday_spin, [b.weekday_monday_frame for b in blocks])
 
             text_blocks = [b for b in blocks if supports_text_rendering(b.name) or b.text_config is not None]
             self.text_box.setVisible(bool(text_blocks))

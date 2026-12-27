@@ -159,7 +159,7 @@ _DEFAULT_TEXTS: Dict[str, List[str]] = {
         "JAN", "FEB", "MAR", "APR", "MAY", "JUN",
         "JUL", "AUG", "SEP", "OCT", "NOV", "DEC",
     ],
-    "DaysOfWeek": ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"],
+    "DaysOfWeek": ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"],
     "AmPmText": ["AM", "PM"],
     "CelsiusFahrenheitText": ["°C", "°F"],
     "KmMiText": ["km", "mi"],

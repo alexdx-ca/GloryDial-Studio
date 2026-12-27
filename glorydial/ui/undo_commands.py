@@ -172,6 +172,7 @@ class DuplicateBlockCommand(_BaseCommand):
             visible=source_block.visible,
             locked=False,
             digit_glyph_offset=source_block.digit_glyph_offset,
+            weekday_monday_frame=source_block.weekday_monday_frame,
             text_config=source_block.text_config.copy() if source_block.text_config is not None else None,
             background_color=source_block.background_color,
         )

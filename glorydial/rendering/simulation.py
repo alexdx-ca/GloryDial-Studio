@@ -137,7 +137,7 @@ _RESOLVERS = {
     "MonthOnesDigits": lambda b, s: _digit(s.dt.month, 0),
     "DayTensDigits": lambda b, s: _digit(s.dt.day, 1),
     "DayOnesDigits": lambda b, s: _digit(s.dt.day, 0),
-    "DaysOfWeek": lambda b, s: s.dt.weekday(),
+    "DaysOfWeek": lambda b, s: (s.dt.weekday() + b.weekday_monday_frame) % 7,
     "YearThousandsDigits": lambda b, s: _digit(s.dt.year, 3),
     "YearHundredsDigits": lambda b, s: _digit(s.dt.year, 2),
     "YearTensDigits": lambda b, s: _digit(s.dt.year, 1),

@@ -85,10 +85,13 @@ def save_sidecar(project: Project, bin_path: str) -> Path:
     text_layers: Dict[str, Dict[str, Any]] = {}
     hidden_blocks: Dict[str, Dict[str, Any]] = {}
     locked_blocks: List[int] = []
+    weekday_monday_frames: Dict[str, int] = {}
 
     for type_id, block in project.blocks.items():
         if block.locked:
             locked_blocks.append(type_id)
+        if block.name == "DaysOfWeek" and block.weekday_monday_frame != 1:
+            weekday_monday_frames[str(type_id)] = int(block.weekday_monday_frame)
         if block.text_config is not None:
             text_layers[str(type_id)] = _serialize_text_config(block.text_config)
         if not block.visible:
@@ -103,6 +106,7 @@ def save_sidecar(project: Project, bin_path: str) -> Path:
                 "arrow_length_to_center": block.arrow_length_to_center,
                 "arrow_width": block.arrow_width,
                 "digit_glyph_offset": block.digit_glyph_offset,
+                "weekday_monday_frame": block.weekday_monday_frame,
                 "background_color": block.background_color,
                 "locked": block.locked,
             }
@@ -118,6 +122,8 @@ def save_sidecar(project: Project, bin_path: str) -> Path:
         payload["locked_blocks"] = sorted(locked_blocks)
     if hidden_blocks:
         payload["hidden_blocks"] = hidden_blocks
+    if weekday_monday_frames:
+        payload["weekday_monday_frames"] = weekday_monday_frames
     bg = project.background_block()
     if bg is not None and bg.uses_background_color:
         payload["background_color"] = bg.background_color
@@ -169,6 +175,7 @@ def load_sidecar(project: Project, bin_path: str) -> bool:
                 visible=False,
                 locked=bool(raw.get("locked", False)),
                 digit_glyph_offset=int(raw.get("digit_glyph_offset", 0)),
+                weekday_monday_frame=int(raw.get("weekday_monday_frame", 1)),
                 background_color=raw.get("background_color"),
             )
 
@@ -181,6 +188,17 @@ def load_sidecar(project: Project, bin_path: str) -> bool:
                 continue
             if block is not None:
                 block.locked = True
+
+    weekday_monday_frames = payload.get("weekday_monday_frames", {})
+    if isinstance(weekday_monday_frames, dict):
+        for type_id_str, raw_idx in weekday_monday_frames.items():
+            try:
+                block = project.blocks.get(int(type_id_str))
+                monday_idx = int(raw_idx)
+            except (TypeError, ValueError):
+                continue
+            if block is not None:
+                block.weekday_monday_frame = monday_idx
 
     bg_color = payload.get("background_color")
     if isinstance(bg_color, str) and bg_color:

@@ -129,6 +129,7 @@ class Block:
     visible: bool = True  # ClockFaceEdit's "isLookImage" show/hide toggle
     locked: bool = False  # Prevents accidental selection/editing on canvas & properties
     digit_glyph_offset: int = 0
+    weekday_monday_frame: int = 1  # Preview-only frame index for Monday (default 1 = SUN..SAT)
     text_config: Optional[TextLayerConfig] = None
     background_color: Optional[str] = None
     """Only meaningful for compound multi-digit blocks (see
